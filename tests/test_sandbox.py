@@ -52,6 +52,11 @@ def test_workspace_must_exist_and_be_a_directory(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="directory"):
         runner.build_command(["python", "-V"], file_path)
 
+    comma_path = tmp_path / "unsafe,path"
+    comma_path.mkdir()
+    with pytest.raises(ValueError, match="commas"):
+        runner.build_command(["python", "-V"], comma_path)
+
 
 def test_config_rejects_unsafe_or_invalid_limits() -> None:
     with pytest.raises(ValueError, match="image"):
@@ -118,10 +123,10 @@ def test_runner_truncates_returned_output(
         return subprocess.CompletedProcess(argv, 0, "x" * 100, "")
 
     monkeypatch.setattr("opmf.sandbox.runner.subprocess.run", fake_run)
-    runner = DockerSandboxRunner(SandboxConfig(max_output_chars=20))
+    runner = DockerSandboxRunner(SandboxConfig(max_output_chars=40))
     result = runner.run(["python", "-V"], tmp_path)
 
-    assert len(result.stdout) <= 20
+    assert len(result.stdout) <= 40
     assert result.stdout.endswith("...[output truncated]")
 
 
