@@ -46,7 +46,16 @@ The sandbox adapter is not yet connected to the evolution engine. See [Sandbox v
 3. **Operational guidance:** the toolkit instructions require readiness checks, explicit experiment intent, post-run inspection, and evidence-based improvement claims.
 4. **AgentOS verification:** CI creates an Agno Agent with the toolkit, constructs an AgentOS FastAPI app, and verifies all three tools are registered.
 
-This connects the ARSI bridge to an Agno-hosted agent, but it does not yet configure a model provider, schedule recurring experiments, or create a long-running worker. The CI smoke test remains deterministic and credential-free; it does not prove real-model quality improvement or autonomous production self-modification.
+## Implemented in PostgreSQL persistence v1
+
+1. **AgentOS state:** Agno's `PostgresDb` can back sessions, runs, memories, and other AgentOS state.
+2. **Durable execution:** OPMF can explicitly enable Agno's scheduler and durable queue with a configured concurrency limit.
+3. **Evolution history:** `PostgresHistoryStore` writes versioned `RunResult` documents with a canonical SHA-256 integrity digest.
+4. **ARSI audit:** `PostgresAuditStore` stores append-only start/result events. The Agno Toolkit writes the start event before invoking ARSI and records the result afterward.
+5. **Shared connection pool:** OPMF history and audit stores can reuse the same SQLAlchemy engine as Agno's `PostgresDb`.
+6. **Real database verification:** CI uses PostgreSQL 16 to test history round-trips, duplicate-run rejection, digest mismatch detection, audit queries, and AgentOS durable queue/scheduler app construction.
+
+This establishes PostgreSQL-backed persistence and a scheduler/queue-capable AgentOS runtime. It does not create a recurring ARSI schedule, a long-running evolution worker, or production self-modification automatically.
 
 ## Safety boundaries
 
@@ -58,8 +67,9 @@ This connects the ARSI bridge to an Agno-hosted agent, but it does not yet confi
 - The ARSI bridge never invokes a shell and does not permit Recipe/plugin paths outside its workspace.
 - The ARSI CLI inherits the caller's environment unless explicitly overridden; provide only the credentials required for the selected Recipe.
 - The Recipe must set explicit ARSI operation/evaluation/time budgets. The bridge's process timeout is a separate outer limit.
+- Audit start-event persistence is required before ARSI is invoked when an audit store is configured. A missing completion event means the result is uncertain, not that the operation failed.
+- SHA-256 digests detect payload corruption but are not tamper-proof against an actor who can rewrite both data and digest columns.
 - The Agno Toolkit does not expose filesystem editing, Git writes, deployment, merge, or credential-management tools.
-- The engine never modifies source files, commits changes, or deploys candidates.
 - Production changes require regression evaluation, human approval, and a rollback path.
 - AgentOS durable jobs and scheduler capabilities must be enabled deliberately, with persistent storage and explicit retry/idempotency policies.
 
@@ -69,16 +79,17 @@ This connects the ARSI bridge to an Agno-hosted agent, but it does not yet confi
 - The first selector uses tournament parent choice and elitist survival; crossover and adaptive strategies are not included.
 - JSONL history is append-only and intended for a single writer. Multi-process coordination and tamper-evident storage are future work.
 - The Docker sandbox adapter is not yet integrated with the evaluator protocol.
-- The Agno runtime adapter currently provides runtime construction and an ARSI Toolkit; it does not yet register OPMF's own orchestrator or evaluator agents.
-- ARSI is invoked as a subprocess; there is no long-lived worker, scheduler integration, or automatic Recipe generation yet.
+- The Agno runtime adapter provides runtime construction and an ARSI Toolkit; it does not yet register OPMF's own orchestrator or evaluator agents.
+- ARSI is invoked as a subprocess; there is no long-running worker or automatic Recipe generation yet.
+- Scheduler and durable queue support can be enabled, but no recurring ARSI job is registered automatically.
 - ARSI's candidate-editing environment and evaluator must be configured by the Recipe. The OPMF Docker sandbox is not automatically imposed on ARSI's subprocesses.
 - OpenEvolve, EvoAgentX, DSPy, and EvoSkill are not yet integrated.
-- The current tests establish core behavior, the ARSI credential-free integration path, and Agno toolkit registration; they do not prove improvement for every objective function or complete resistance to container escapes.
+- The current tests establish core behavior, the ARSI credential-free integration path, AgentOS toolkit registration, and PostgreSQL persistence; they do not prove improvement for every objective function or complete resistance to container escapes.
 
 ## Next engineering stages
 
-1. Add PostgreSQL-backed durable state, run scheduling, and audit records.
-2. Integrate OpenEvolve, EvoAgentX, DSPy, and EvoSkill behind isolated adapters.
+1. Integrate OpenEvolve, EvoAgentX, DSPy, and EvoSkill behind isolated adapters.
+2. Add a supervised evolution worker and explicit recurring ARSI schedule with recovery/idempotency.
 3. Add end-to-end benchmarks, candidate comparison, approval, rollback, and recovery tests.
 
 ## License and reference-code policy

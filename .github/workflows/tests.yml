@@ -31,6 +31,36 @@ jobs:
       - name: Check formatting and lint
         run: python -m ruff check .
 
+  postgres-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: opmf_test
+          POSTGRES_USER: opmf
+          POSTGRES_PASSWORD: opmf
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U opmf -d opmf_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      OPMF_TEST_POSTGRES_URL: postgresql+psycopg://opmf:opmf@localhost:5432/opmf_test
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install PostgreSQL, Agno, and test dependencies
+        run: python -m pip install -e ".[dev,runtime,postgres]"
+      - name: Run real PostgreSQL persistence and AgentOS tests
+        run: python -m pytest -q tests/test_audit.py tests/test_postgres_store.py
+
   arsi-integration:
     runs-on: ubuntu-latest
     steps:

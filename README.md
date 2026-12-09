@@ -6,9 +6,9 @@ OPMF is an independent, modular framework for controlled experimentation with sy
 
 ## Current status
 
-**Milestone 5: Agno + ARSI tool integration v1.** OPMF includes an optional Agno AgentOS runtime adapter, a bounded subprocess bridge to an independently installed ARSI CLI, and an Agno Toolkit that exposes ARSI's `doctor`, `run`, and read-only `show` operations to an AgentOS-hosted agent.
+**Milestone 6: PostgreSQL persistence, audit, and durable AgentOS setup.** OPMF now supports PostgreSQL-backed evolution history and audit events, can share an Agno `PostgresDb` engine, and can configure AgentOS scheduling and durable queue execution explicitly. The Agno Toolkit records ARSI operation-start and operation-result events when an audit store is supplied.
 
-The ARSI integration is verified against the public `amirkowli36/arsi` source checkout by running its credential-free minimal experiment through the OPMF bridge in CI. The Agno toolkit is also constructed inside a real AgentOS app in CI. These tests prove the integration path and deterministic demo workflow, not real-model quality improvement or autonomous production self-modification.
+The ARSI integration is verified against the public `amirkowli36/arsi` source checkout by running its credential-free minimal experiment through the OPMF bridge in CI. PostgreSQL persistence is tested against a real PostgreSQL 16 service. These tests prove persistence and integration behavior, not real-model quality improvement or autonomous production self-modification.
 
 ## Safety-first design
 
@@ -21,6 +21,7 @@ The ARSI integration is verified against the public `amirkowli36/arsi` source ch
 - ARSI Recipes must define their own operation, evaluation, and elapsed-time budgets; OPMF adds a separate process timeout.
 - The bridge never invokes a shell and confines Recipe and plugin paths to the configured ARSI workspace.
 - The Agno Toolkit exposes only three fixed operations and imposes owner-configured timeouts.
+- When audit storage is enabled, a start event must persist before an ARSI operation begins.
 - No autonomous scheduler, model provider, or self-modifying deployment is enabled implicitly.
 - Production changes require tests, review, explicit human approval, and rollback.
 
@@ -75,7 +76,7 @@ from agno.db.sqlite import SqliteDb
 from opmf.integrations.agno_runtime import create_agent_os_app
 
 database = SqliteDb(db_file="data/agentos.db")
-agent = Agent(name="OPMF controller", tools=[] , db=database)
+agent = Agent(name="OPMF controller", tools=[], db=database)
 
 app = create_agent_os_app(
     agents=[agent],
@@ -86,16 +87,38 @@ app = create_agent_os_app(
 )
 ~~~
 
-## ARSI bridge and Agno tools
+## PostgreSQL history, audit, and durable AgentOS
 
-ARSI is a separate Node.js application, not a Python library dependency. Install and build the ARSI checkout with Node.js 24.x and pnpm 11.22.0 as described in the [ARSI setup guide](https://github.com/amirkowli36/arsi/blob/master/docs/users/getting-started.md). Then point OPMF at its CLI and an existing Recipe workspace:
+Install the PostgreSQL extra in addition to the runtime extra:
+
+~~~bash
+python -m pip install -e ".[runtime,postgres]"
+~~~
+
+Use one Agno PostgreSQL engine for AgentOS state, OPMF evolution history, and ARSI audit events:
 
 ~~~python
+import os
+
 from agno.agent import Agent
-from agno.db.sqlite import SqliteDb
+from agno.db.postgres import PostgresDb
 from opmf.integrations.arsi_bridge import ArsiClient
 from opmf.integrations.agno_arsi import create_arsi_toolkit
-from opmf.integrations.agno_runtime import create_agent_os_app
+from opmf.integrations.agno_runtime import create_agent_os
+from opmf.memory.postgres import PostgresAuditStore, PostgresHistoryStore
+
+database = PostgresDb(
+    db_url=os.environ["OPMF_DATABASE_URL"],
+    db_schema="opmf",
+)
+history = PostgresHistoryStore(
+    engine=database.db_engine,
+    schema=database.db_schema,
+)
+audit = PostgresAuditStore(
+    engine=database.db_engine,
+    schema=database.db_schema,
+)
 
 client = ArsiClient(
     command=("arsi",),
@@ -104,8 +127,12 @@ client = ArsiClient(
     plugin_dirs=("plugins",),
     timeout_seconds=900,
 )
-toolkit = create_arsi_toolkit(client, max_run_seconds=900)
-database = SqliteDb(db_file="data/agentos.db")
+toolkit = create_arsi_toolkit(
+    client,
+    max_run_seconds=900,
+    audit_store=audit,
+    actor_id="opmf-evolution-agent",
+)
 agent = Agent(
     name="OPMF evolution controller",
     tools=[toolkit],
@@ -113,16 +140,28 @@ agent = Agent(
     instructions="Inspect readiness before starting a bounded experiment.",
 )
 
-app = create_agent_os_app(
+runtime = create_agent_os(
     agents=[agent],
     db=database,
-    scheduler=False,
-    mcp=False,
-    tracing=False,
+    scheduler=True,
+    durable_queue=True,
+    max_concurrency=2,
 )
+app = runtime.get_app()
+
+# After an OPMF EvolutionEngine run:
+# history.save(run_result)
 ~~~
 
-Supply an LLM model explicitly when configuring the Agent for interactive tool selection. The toolkit exposes only `doctor_recipe`, `run_experiment`, and `show_experiment`; the maximum run duration is fixed by the host configuration, not chosen by the model. The Recipe owns ARSI's evaluation/operation budgets. The toolkit does not schedule recurring runs, install ARSI, generate Recipes, or deploy candidates. See [ARSI bridge design](docs/architecture/arsi-bridge.md) and [Agno integration notes](docs/architecture/agno-runtime.md).
+Supply an LLM model explicitly when configuring the Agent for interactive tool selection. The Recipe owns ARSI's evaluation/operation budgets. Scheduler and durable queue support are enabled here, but no recurring ARSI schedule is created automatically. See [PostgreSQL storage design](docs/architecture/postgres-storage.md).
+
+Audit records contain operation, status, actor, experiment ID, duration, and selected non-sensitive metadata. They do not store raw stdout/stderr or credentials. If the start event cannot be written, the ARSI operation does not begin. If the completion event cannot be written, the start record remains and the outcome must be treated as uncertain until inspected. Configure database roles with only the required privileges; application-level append-only APIs are not a substitute for database permissions or backups.
+
+## ARSI bridge and Agno tools
+
+ARSI is a separate Node.js application, not a Python library dependency. Install and build the ARSI checkout with Node.js 24.x and pnpm 11.22.0 as described in the [ARSI setup guide](https://github.com/amirkowli36/arsi/blob/master/docs/users/getting-started.md). The bridge exposes `doctor`, `run`, and `show`; the toolkit exposes the corresponding bounded operations to AgentOS.
+
+See [ARSI bridge design](docs/architecture/arsi-bridge.md) and [Agno integration notes](docs/architecture/agno-runtime.md).
 
 ## Sandbox example
 
@@ -145,7 +184,7 @@ See [sandbox security notes](docs/architecture/sandbox.md).
 - src/opmf/core: immutable candidate, evaluation, and run models
 - src/opmf/evolution: configuration, mutation, selection, and engine
 - src/opmf/evaluation: evaluator protocol
-- src/opmf/memory: append-only JSONL experiment history
+- src/opmf/memory: JSONL and PostgreSQL history, audit event contracts
 - src/opmf/sandbox: Docker-backed isolated command runner
 - src/opmf/agents: reserved for agent integrations
 - src/opmf/integrations: optional Agno and ARSI adapters
@@ -158,7 +197,7 @@ See [sandbox security notes](docs/architecture/sandbox.md).
 Python 3.11 or newer.
 
 ~~~bash
-python -m pip install -e ".[dev,runtime]"
+python -m pip install -e ".[dev,runtime,postgres]"
 python -m pytest -q
 python -m ruff check .
 ~~~
