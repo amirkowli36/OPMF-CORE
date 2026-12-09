@@ -59,7 +59,11 @@ def test_jsonl_store_appends_multiple_runs(tmp_path) -> None:
 
 def test_jsonl_store_reports_corrupt_history_line(tmp_path) -> None:
     path = tmp_path / "history.jsonl"
-    path.write_text('{"schema_version": 1}\nnot-json\n', encoding="utf-8")
+    path.write_text(
+        '{"schema_version": 1, "run_id": "valid", "history": [], '
+        '"evaluation_count": 0}\\nnot-json\\n',
+        encoding="utf-8",
+    )
 
     with pytest.raises(ValueError, match="line 2"):
         JsonlHistoryStore(path).load_all()
