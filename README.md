@@ -6,21 +6,22 @@ OPMF is an independent, modular framework for controlled experimentation with sy
 
 ## Current status
 
-**Milestone 3: Agno AgentOS adapter v1.** The repository contains a bounded numeric evolution engine, a Docker-backed command sandbox, and an optional Agno runtime adapter. The Agno adapter has passed real AgentOS app-construction smoke tests on Python 3.11 and 3.12.
+**Milestone 4: ARSI bridge v1.** OPMF now includes an optional Agno AgentOS runtime adapter and a bounded subprocess bridge to an independently installed ARSI CLI. The bridge has a fixed workspace, validated relative paths, no-shell process execution, explicit timeouts, output-size limits, JSON protocol checks, and separate doctor/run/show operations.
 
-This is not yet a complete autonomous coding agent. ARSI is not connected yet, no model provider is configured by default, and autonomous code changes are not enabled.
+The ARSI integration is verified against the public `amirkowli36/arsi` source checkout by running its credential-free minimal experiment through the OPMF bridge in CI. This proves the integration path and ARSI's deterministic demo workflow, not real-model quality improvement or autonomous production self-modification.
 
 ## Safety-first design
 
-- Candidates in the evolution engine are numeric data, not executable source code.
-- Candidate-supplied code is never executed by the evolution engine.
+- Candidate values in the OPMF numeric optimizer are data, not executable source code.
+- Candidate-supplied code is never executed by the numeric evolution engine.
 - The Docker sandbox never falls back to host execution.
 - The sandbox is defense-in-depth, not a guarantee against container escapes.
 - Untrusted evaluation workloads must not be run on a developer's personal machine or a shared production host.
-- Every evolution run has configurable bounds and an evaluation budget.
-- Failed evaluations are recorded and excluded from selection.
+- ARSI runs as a separate Node.js process in a caller-selected workspace.
+- ARSI Recipes must define their own operation, evaluation, and elapsed-time budgets; OPMF adds a separate process timeout.
+- The bridge never invokes a shell and confines Recipe and plugin paths to the configured ARSI workspace.
+- No autonomous scheduler, model provider, or self-modifying deployment is enabled implicitly.
 - Production changes require tests, review, explicit human approval, and rollback.
-- Agno durable execution is opt-in and must be configured with a suitable persistent database.
 
 ## Quick start
 
@@ -80,7 +81,34 @@ app = create_agent_os_app(
 )
 ~~~
 
-The adapter does not configure a model, start autonomous jobs, or enable durable queue execution implicitly. Those are deployment decisions and will be introduced in later, separately tested stages. See [Agno runtime notes](docs/architecture/agno-runtime.md).
+See [Agno runtime notes](docs/architecture/agno-runtime.md).
+
+## ARSI bridge
+
+ARSI is a separate Node.js application, not a Python library dependency. Install and build the ARSI checkout with Node.js 24.x and pnpm 11.22.0 as described in the [ARSI setup guide](https://github.com/amirkowli36/arsi/blob/master/docs/users/getting-started.md). Then point OPMF at its CLI and an existing Recipe workspace:
+
+~~~python
+from opmf.integrations.arsi_bridge import ArsiClient
+
+client = ArsiClient(
+    command=("arsi",),
+    workspace="./my-arsi-workspace",
+    recipe_path="recipe.yaml",
+    plugin_dirs=("plugins",),
+    timeout_seconds=900,
+)
+
+readiness = client.doctor()
+print(readiness.payload)
+
+run = client.run("opmf-experiment-001", timeout_seconds=900)
+print(run.status)
+
+record = client.show("opmf-experiment-001")
+print(record.payload)
+~~~
+
+The Recipe and plugin directory must already exist inside the workspace. The Recipe owns ARSI's evaluation/operation budgets; `timeout_seconds` is an additional wall-clock limit around each CLI call. The bridge does not install ARSI, configure model credentials, create a Recipe, schedule recurring runs, or apply candidates to production. See [ARSI bridge design and limits](docs/architecture/arsi-bridge.md).
 
 ## Sandbox example
 
@@ -106,7 +134,7 @@ See [sandbox security notes](docs/architecture/sandbox.md).
 - src/opmf/memory: append-only JSONL experiment history
 - src/opmf/sandbox: Docker-backed isolated command runner
 - src/opmf/agents: reserved for agent integrations
-- src/opmf/integrations: optional external runtime adapters
+- src/opmf/integrations: optional Agno and ARSI adapters
 - tests: automated regression and integration smoke tests
 - docs: architecture and development notes
 - research: reference-project and license audits
