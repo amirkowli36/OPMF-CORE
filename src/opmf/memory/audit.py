@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import Any, Protocol
 from uuid import uuid4
@@ -23,7 +23,7 @@ class AuditEvent:
     error_type: str | None = None
     metadata: Mapping[str, Any] = field(default_factory=dict)
     event_id: str = field(default_factory=lambda: str(uuid4()))
-    occurred_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    occurred_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
     def __post_init__(self) -> None:
         if not isinstance(self.operation, str) or not self.operation.strip():
@@ -54,7 +54,7 @@ class AuditEvent:
             raise TypeError("metadata keys must be strings")
         json.dumps(metadata, allow_nan=False, sort_keys=True)
         object.__setattr__(self, "metadata", MappingProxyType(metadata))
-        object.__setattr__(self, "occurred_at", self.occurred_at.astimezone(timezone.utc))
+        object.__setattr__(self, "occurred_at", self.occurred_at.astimezone(UTC))
 
 
 class AuditStore(Protocol):
