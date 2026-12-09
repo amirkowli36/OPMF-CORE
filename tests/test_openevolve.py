@@ -256,16 +256,25 @@ def test_candidate_and_evaluator_really_run_inside_docker(tmp_path: Path) -> Non
     bundle = tmp_path / "evaluation"
     bundle.mkdir()
     (bundle / "evaluator.py").write_text(
-        "import importlib.util\n"
+        "import json\n"
+        "import subprocess\n"
+        "import sys\n"
         "def evaluate(program_path):\n"
-        "    spec = importlib.util.spec_from_file_location('candidate', program_path)\n"
-        "    module = importlib.util.module_from_spec(spec)\n"
-        "    spec.loader.exec_module(module)\n"
-        "    return {'combined_score': 1.0 if module.answer() == 42 else 0.0}\n",
+        "    completed = subprocess.run(\n"
+        "        [sys.executable, '-I', program_path],\n"
+        "        capture_output=True, text=True, timeout=5, check=True,\n"
+        "        stdin=subprocess.DEVNULL, close_fds=True,\n"
+        "        env={'PYTHONDONTWRITEBYTECODE': '1'},\n"
+        "    )\n"
+        "    observed = json.loads(completed.stdout)\n"
+        "    return {'combined_score': 1.0 if observed.get('answer') == 42 else 0.0}\n",
         encoding="utf-8",
     )
     candidate = tmp_path / "candidate.py"
-    candidate.write_text("def answer():\n    return 42\n", encoding="utf-8")
+    candidate.write_text(
+        "import json\nprint(json.dumps({'answer': 42}))\n",
+        encoding="utf-8",
+    )
 
     runner = DockerSandboxRunner(
         SandboxConfig(
