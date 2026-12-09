@@ -6,7 +6,7 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping
-from datetime import timezone
+from datetime import UTC
 from typing import Any
 
 from opmf.core.models import RunResult
@@ -181,7 +181,7 @@ class PostgresHistoryStore(_PostgresStore):
         payload: Any, expected_digest: str, run_id: str
     ) -> dict[str, Any]:
         if not isinstance(payload, dict):
-            raise ValueError(f"Invalid stored run payload for {run_id}")
+            raise TypeError(f"Invalid stored run payload for {run_id}")
         if _digest(payload) != expected_digest:
             raise ValueError(f"Stored run payload digest mismatch for {run_id}")
         if (
@@ -275,7 +275,7 @@ class PostgresAuditStore(_PostgresStore):
         for row in rows:
             document = {
                 "event_id": row["event_id"],
-                "occurred_at": row["occurred_at"].astimezone(timezone.utc).isoformat(),
+                "occurred_at": row["occurred_at"].astimezone(UTC).isoformat(),
                 "operation": row["operation"],
                 "status": row["status"],
                 "experiment_id": row["experiment_id"],
