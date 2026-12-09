@@ -6,7 +6,7 @@ OPMF is an independent, modular framework for controlled experimentation with sy
 
 ## Current status
 
-**Milestone 9: durable job intake and supervised worker foundation.** OPMF now exposes the pinned OpenEvolve engine through a fixed-configuration Agno Toolkit, persists completed code-evolution summaries in a dedicated PostgreSQL table, and records start/result audit events. The agent can start a configured run and inspect its stored result, but cannot change paths, model configuration, Docker settings, or iteration budget.
+**Milestone 10: customer Telegram product factory foundation.** OPMF now exposes the pinned OpenEvolve engine through a fixed-configuration Agno Toolkit, persists completed code-evolution summaries in a dedicated PostgreSQL table, and records start/result audit events. The agent can start a configured run and inspect its stored result, but cannot change paths, model configuration, Docker settings, or iteration budget.
 
 The worker stage adds PostgreSQL-backed idempotent jobs, atomic lease claims, heartbeat renewal, bounded retries, expiry recovery, and allowlisted AgentOS job submission/status tools. It is a generic execution foundation: ARSI/OpenEvolve and customer-product handlers are not wired into the queue yet. The delivery model is at-least-once, so handlers must be idempotent.
 
@@ -389,6 +389,19 @@ ARSI and OpenEvolve handlers require a deterministic idempotency key (arsi:<expe
 
 Per-type attempt limits let safe customer build handlers use a bounded retry count while preserving one-shot behavior for evolution operations. No actual model-provider call is made by importing or configuring these handlers; a run uses only the model endpoint already defined in the host-owned ARSI Recipe or OpenEvolve config. Keep those provider settings host-controlled, and do not place credentials in job payloads.
 
+
+## Customer product factory v1
+
+The first product template is a self-hosted Telegram AI support bot. OPMF packages a standalone project containing its Python source, test suite, `.env.example`, `.gitignore`, Dockerfile, Compose file, installation guide, manifest, ZIP and SHA-256 release report.
+
+The customer supplies their Telegram token, model-provider API key/model, server and all usage and hosting charges. These credentials do not enter the OPMF order payload, generated source or release archive. The customer creates `.env` on their own server after delivery.
+
+The worker's `customer.generate` handler accepts only metadata: UUID request ID, registered product type, project slug, display name and description. It rejects extra fields such as API keys, bot tokens, endpoint URLs, shell commands and customer-selected output paths.
+
+The factory uses a host-configured template and output directory, runs the generated project's standard-library tests in a network-isolated Docker sandbox, creates a per-file hash manifest, builds and checks the ZIP, then returns its path and checksum. Identical repeat requests reuse the validated release. Conflicting metadata, incomplete releases, corrupt reports, symlinks or checksum mismatches fail closed.
+
+The first version is template-based. It does not yet generate arbitrary bespoke code from a customer prompt, integrate Instagram, or deploy onto customer servers. The customer configures `.env` and runs the supplied Docker Compose commands on their own host. This version does not guarantee exactly-once model billing after a crash around Telegram update acknowledgement.
+
 ## ARSI bridge and Agno tools
 
 ARSI is a separate Node.js application, not a Python library dependency. Install and build the ARSI checkout with Node.js 24.x and pnpm 11.22.0 as described in the [ARSI setup guide](https://github.com/amirkowli36/arsi/blob/master/docs/users/getting-started.md). The bridge exposes `doctor`, `run`, and `show`; the toolkit exposes the corresponding bounded operations to AgentOS.
@@ -416,6 +429,7 @@ See [sandbox security notes](docs/architecture/sandbox.md).
 - src/opmf/core: immutable candidate, evaluation, and run models
 - src/opmf/evolution: configuration, mutation, selection, and engine
 - src/opmf/evaluation: evaluator protocol
+- src/opmf/products: versioned customer template, isolated validation and release packaging
 - src/opmf/memory: JSONL and PostgreSQL history, durable job storage, OpenEvolve run summaries, audit event contracts
 - src/opmf/sandbox: Docker-backed isolated command runner
 - src/opmf/agents: reserved for agent integrations

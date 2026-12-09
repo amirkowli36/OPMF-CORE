@@ -98,6 +98,20 @@ These handlers deliberately require one attempt per job. ARSI is never automatic
 
 The ARSI handler treats the engine's own non-success terminal status as a failed job. The OpenEvolve handler persists the completed summary before returning it to the queue. Both emit append-only audit start/finish events and store exception type names rather than raw exception messages.
 
+
+## Customer product factory v1
+
+- ProductSpec accepts a strict, secret-free allowlist of customer metadata.
+- A host-side registry selects the versioned Telegram AI support template. No customer field becomes a filesystem path or shell command.
+- Each order is built in a separate staging directory and packaged as a standalone ZIP with source, test suite, configuration example, Docker/Compose files and install docs.
+- DockerProductValidator runs project tests with no network, a read-only workspace/root, dropped capabilities and resource limits.
+- A manifest records per-file SHA-256 hashes and validation evidence; a sidecar report records the ZIP checksum and request fingerprint.
+- Repeating the same request reuses the checked release. Conflicting metadata, bad reports, corrupted output, incomplete directories or symlinks fail closed.
+- The customer.generate worker handler accepts metadata only; validator, template and output location are host-configured.
+- CI verifies hidden package resources in the wheel and performs a Docker image smoke test using only fake values and no network.
+
+The first product is a reusable Telegram support baseline, not a fully customized business integration. Arbitrary prompt-to-code generation, Instagram, customer-specific integrations and automatic customer deployment are not implemented yet. Customers supply and pay for their own Telegram/model credentials, servers and API usage.
+
 ## Safety boundaries
 
 - Candidate values in the OPMF numeric optimizer are data, not executable programs.
