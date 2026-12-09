@@ -15,7 +15,9 @@ from importlib.resources import files as resource_files
 from pathlib import Path, PurePosixPath
 from typing import Any, Protocol
 
+from opmf.products.capabilities import CapabilityComposer, CapabilityPlan
 from opmf.products.models import ProductSpec
+from opmf.products.planner import ProductIntentPlanner, ProductPlan
 from opmf.products.registry import get_product_template
 
 
@@ -47,6 +49,7 @@ class ProductBuildResult:
     archive_sha256: str
     file_count: int
     validation: Mapping[str, Any]
+    capabilities: tuple[str, ...]
     reused_existing: bool = False
 
     def to_dict(self) -> dict[str, Any]:
@@ -59,6 +62,7 @@ class ProductBuildResult:
             "archive_sha256": self.archive_sha256,
             "file_count": self.file_count,
             "validation": dict(self.validation),
+            "capabilities": list(self.capabilities),
             "reused_existing": self.reused_existing,
         }
 
@@ -115,6 +119,21 @@ def _read_template(package_name: str) -> dict[str, bytes]:
     return collected
 
 
+def _plan_sha256(spec: ProductSpec, capability_plan: CapabilityPlan) -> str:
+    payload = {
+        "request_sha256": spec.fingerprint,
+        "blueprint": capability_plan.to_dict(),
+    }
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        allow_nan=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
 def _json_object(value: Mapping[str, Any], label: str) -> dict[str, Any]:
     try:
         encoded = json.dumps(
@@ -147,6 +166,7 @@ class ProductBuildFactory:
         *,
         validator: ProductValidator,
         generator_version: str = "0.1.0",
+        capability_composer: CapabilityComposer | None = None,
     ) -> None:
         if validator is None or not callable(getattr(validator, "validate", None)):
             raise ValueError("a sandbox-backed product validator is required")
@@ -163,10 +183,53 @@ class ProductBuildFactory:
 
         self.validator = validator
         self.generator_version = generator_version
+        self.capability_composer = capability_composer or CapabilityComposer()
+        self.intent_planner = ProductIntentPlanner(self.capability_composer)
 
     def build(self, spec: ProductSpec) -> ProductBuildResult:
         if not isinstance(spec, ProductSpec):
             raise TypeError("spec must be a ProductSpec")
+        capability_plan = self.capability_composer.compose(spec.product_type)
+        return self._build(spec, capability_plan)
+
+    def build_from_request(
+        self,
+        request_text: str,
+        *,
+        request_id: str | None = None,
+        project_name: str | None = None,
+        display_name: str | None = None,
+        requested_capabilities: tuple[str, ...] = (),
+    ) -> ProductBuildResult:
+        """Resolve a natural-language request, compose its bundle, and build it."""
+        plan = self.intent_planner.plan(
+            request_text,
+            request_id=request_id,
+            project_name=project_name,
+            display_name=display_name,
+            requested_capabilities=requested_capabilities,
+        )
+        return self.build_plan(plan)
+
+    def build_plan(self, plan: ProductPlan) -> ProductBuildResult:
+        """Build a planner result after revalidating it against host registries."""
+        if not isinstance(plan, ProductPlan):
+            raise TypeError("plan must be a ProductPlan")
+        if not isinstance(plan.spec, ProductSpec):
+            raise TypeError("plan.spec must be a ProductSpec")
+        expected = self.capability_composer.compose(
+            plan.spec.product_type,
+            requested=plan.capability_plan.capability_ids,
+        )
+        if expected != plan.capability_plan:
+            raise ValueError("product plan does not match the host capability registry")
+        return self._build(plan.spec, expected)
+
+    def _build(
+        self,
+        spec: ProductSpec,
+        capability_plan: CapabilityPlan,
+    ) -> ProductBuildResult:
         template = get_product_template(spec.product_type)
         final_dir = self.output_root / spec.request_id
         if final_dir.is_symlink():
@@ -174,7 +237,7 @@ class ProductBuildFactory:
                 "release directory cannot be a symbolic link"
             )
         if final_dir.exists():
-            return self._reuse_existing(spec, final_dir)
+            return self._reuse_existing(spec, final_dir, capability_plan)
 
         stage_dir = Path(
             tempfile.mkdtemp(
@@ -192,6 +255,17 @@ class ProductBuildFactory:
                 target = project_dir.joinpath(*relative.parts)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(content)
+
+            capability_manifest_path = project_dir / "opmf-capabilities.json"
+            capability_manifest_path.write_text(
+                json.dumps(
+                    capability_plan.to_dict(),
+                    ensure_ascii=False,
+                    indent=2,
+                    sort_keys=True,
+                ),
+                encoding="utf-8",
+            )
 
             validation = _json_object(
                 self.validator.validate(project_dir),
@@ -225,6 +299,8 @@ class ProductBuildFactory:
                 "request_sha256": spec.fingerprint,
                 "generator_version": self.generator_version,
                 "template_version": template.version,
+                "capability_profile": capability_plan.profile_id,
+                "capabilities": list(capability_plan.capability_ids),
                 "created_at": datetime.now(UTC).isoformat(),
                 "files": file_records,
                 "validation": validation,
@@ -268,6 +344,9 @@ class ProductBuildFactory:
                 "archive_sha256": _sha256_file(archive_path),
                 "file_count": len(file_records) + 1,
                 "validation": validation,
+                "capability_profile": capability_plan.profile_id,
+                "capabilities": list(capability_plan.capability_ids),
+                "plan_sha256": _plan_sha256(spec, capability_plan),
                 "project_name": spec.project_name,
                 "product_type": spec.product_type,
                 "generator_version": self.generator_version,
@@ -283,7 +362,7 @@ class ProductBuildFactory:
                 if not final_dir.exists() and not final_dir.is_symlink():
                     raise
                 shutil.rmtree(stage_dir, ignore_errors=True)
-                return self._reuse_existing(spec, final_dir)
+                return self._reuse_existing(spec, final_dir, capability_plan)
         except Exception:
             shutil.rmtree(stage_dir, ignore_errors=True)
             raise
@@ -294,6 +373,7 @@ class ProductBuildFactory:
         self,
         spec: ProductSpec,
         final_dir: Path,
+        capability_plan: CapabilityPlan,
     ) -> ProductBuildResult:
         report_path = final_dir / "release-report.json"
         archive_path = final_dir / "release.zip"
@@ -323,6 +403,11 @@ class ProductBuildFactory:
             raise ProductRequestConflictError(
                 "request ID already belongs to different product metadata"
             )
+        if report.get("plan_sha256") != _plan_sha256(spec, capability_plan):
+            raise ProductRequestConflictError(
+                "request ID already belongs to a different product blueprint "
+                "or capability set"
+            )
 
         digest = report.get("archive_sha256")
         file_count = report.get("file_count")
@@ -338,6 +423,8 @@ class ProductBuildFactory:
             or validation.get("status") != "passed"
             or report.get("project_name") != spec.project_name
             or report.get("product_type") != spec.product_type
+            or report.get("capability_profile") != capability_plan.profile_id
+            or report.get("capabilities") != list(capability_plan.capability_ids)
         ):
             raise ProductRecoveryRequiredError(
                 "release report contains invalid fields"
@@ -377,5 +464,6 @@ class ProductBuildFactory:
             archive_sha256=str(report["archive_sha256"]),
             file_count=int(report["file_count"]),
             validation=dict(report["validation"]),
+            capabilities=tuple(report.get("capabilities", ())),
             reused_existing=reused,
         )
