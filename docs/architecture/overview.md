@@ -108,7 +108,7 @@ The toolkit does not create schedules or workers. It provides bounded, manually 
 - Scheduler and durable queue support can be enabled, but no recurring ARSI job is registered automatically.
 - ARSI's candidate-editing environment and evaluator must be configured by the Recipe. The OPMF Docker sandbox is not automatically imposed on ARSI's subprocesses.
 - OpenEvolve v1 supports Python source and numeric evaluation metrics. Project-specific dependencies must be included in a derived evaluator image.
-- OpenEvolve is not yet exposed as an AgentOS Toolkit and its run results are not yet written into PostgresHistoryStore.
+- OpenEvolve is exposed through a separate host-configured AgentOS Toolkit and its summaries are written to PostgresOpenEvolveRunStore; it does not reuse the numeric RunResult schema.
 - EvoAgentX, DSPy, and EvoSkill are not yet integrated.
 - The current tests establish core behavior, the ARSI credential-free integration path, AgentOS toolkit registration, and PostgreSQL persistence; they do not prove improvement for every objective function or complete resistance to container escapes.
 
