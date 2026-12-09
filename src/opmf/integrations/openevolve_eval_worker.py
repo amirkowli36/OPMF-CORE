@@ -67,7 +67,7 @@ def main() -> int:
         spec.loader.exec_module(module)
         evaluate = getattr(module, "evaluate", None)
         if not callable(evaluate):
-            raise AttributeError("evaluation module must define evaluate(program_path)")
+            raise TypeError("evaluation module must define evaluate(program_path)")
         result = evaluate(str(program_path))
 
     metrics = result if isinstance(result, Mapping) else getattr(result, "metrics", None)
@@ -81,6 +81,6 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except Exception:
+    except Exception:  # noqa: BLE001 - report all worker failures to the container caller
         traceback.print_exc(file=sys.stderr)
         raise SystemExit(2)
