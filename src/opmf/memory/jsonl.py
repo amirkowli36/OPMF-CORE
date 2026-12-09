@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from opmf.core.models import Candidate, EvaluationResult, EvaluationRecord, RunResult
+from opmf.core.models import Candidate, EvaluationResult, RunResult
 
 
 def _candidate_to_dict(candidate: Candidate | None) -> dict[str, Any] | None:
