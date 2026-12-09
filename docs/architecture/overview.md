@@ -13,14 +13,22 @@ OPMF is an independent, modular framework for controlled experimentation with sy
 5. **Resource limits:** fixed generation count and maximum evaluation budget.
 6. **History:** complete run results can be appended to a versioned JSONL ledger.
 
-The engine supports minimization or maximization and is deterministic for the same configuration, initial candidate, and evaluator behavior.
+## Implemented in sandbox adapter v1
+
+1. **Explicit container runner:** executes an argv command in Docker, not in the host process.
+2. **Isolation controls:** no network, read-only root filesystem and workspace, dropped capabilities, no-new-privileges.
+3. **Resource controls:** timeout, CPU, memory, process, open-file, and file-size limits.
+4. **Failure behavior:** missing Docker or daemon errors fail closed; there is no host-execution fallback.
+
+The sandbox adapter is not yet connected to the evolution engine. See [Sandbox v1](sandbox.md) for limitations and operational requirements.
 
 ## Safety boundaries
 
-- Candidate values are data, not executable programs.
+- Candidate values in the optimizer are data, not executable programs.
 - The engine never executes candidate-supplied Python, shell commands, or generated source code.
 - Evaluators are trusted Python components. Do not pass untrusted evaluator code into the process.
-- Untrusted evaluation workloads require a separately designed sandbox boundary before they are connected.
+- Docker is defense-in-depth, not a perfect security boundary. Hostile workloads require a dedicated patched host or VM; stronger multi-tenant isolation should use microVMs or disposable VMs.
+- The sandbox must not receive the Docker socket or secrets.
 - The engine never modifies source files, commits changes, or deploys candidates.
 - Production changes require regression evaluation, human approval, and a rollback path.
 
@@ -29,13 +37,13 @@ The engine supports minimization or maximization and is deterministic for the sa
 - The initial mutation operator supports bounded numeric parameters only.
 - The first selector uses tournament parent choice and elitist survival; crossover and adaptive strategies are not included.
 - JSONL history is append-only and intended for a single writer. Multi-process coordination and tamper-evident storage are future work.
-- The sandbox, agent, and external integration packages are extension points, not implemented services.
-- The current tests establish core behavior; they do not prove improvement for every possible objective function.
+- The Docker sandbox adapter is not yet integrated with the evaluator protocol.
+- The current tests establish core behavior; they do not prove improvement for every possible objective function or complete resistance to container escapes.
 
 ## Next engineering stages
 
-1. Expand deterministic tests and benchmark the optimizer on known objective functions.
-2. Add a sandbox contract for untrusted workloads, with strict resource and filesystem boundaries.
+1. Integrate sandbox execution through a strict evaluator adapter and structured input/output contract.
+2. Add benchmark suites and compare candidate quality across repeated seeds.
 3. Add pluggable candidate representations for prompts and agent configurations.
 4. Add higher-level agent and model integrations only after the core and sandbox interfaces are validated.
 
