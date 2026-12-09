@@ -1,24 +1,24 @@
 from __future__ import annotations
 
 import argparse
+import collections.abc
+import dataclasses
 import hashlib
 import hmac
+import http.server
 import json
 import logging
 import os
+import pathlib
 import re
 import sqlite3
 import sys
 import threading
 import time
-from collections.abc import Mapping
-from dataclasses import dataclass
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
-from typing import Any
-from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, urlsplit
-from urllib.request import Request, urlopen
+import typing
+import urllib.error
+import urllib.parse
+import urllib.request
 
 
 LOGGER = logging.getLogger("instagram_support")
@@ -44,7 +44,7 @@ class AIProviderError(RuntimeError):
     """The configured model endpoint failed."""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class Config:
     instagram_access_token: str
     instagram_account_id: str
@@ -56,7 +56,7 @@ class Config:
     llm_model: str
     system_prompt: str
     bot_disclosure: str
-    database_path: Path
+    database_path: pathlib.Path
     bind_host: str
     port: int
 
@@ -85,7 +85,7 @@ class Config:
             "BOT_DISCLOSURE",
             "I'm an automated support assistant for this business.",
         ).strip()
-        database_path = Path(
+        database_path = pathlib.Path(
             os.environ.get("DATABASE_PATH", "/app/data/instagram.sqlite3")
         )
         bind_host = os.environ.get("BIND_HOST", "0.0.0.0").strip()
@@ -121,7 +121,7 @@ class Config:
         if not disclosure:
             raise ConfigurationError("BOT_DISCLOSURE cannot be empty")
 
-        endpoint = urlsplit(llm_base_url)
+        endpoint = urllib.parse.urlsplit(llm_base_url)
         allow_http = os.environ.get("LLM_ALLOW_HTTP", "false").strip().lower()
         if (
             not endpoint.hostname
@@ -171,7 +171,7 @@ class Config:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class IncomingMessage:
     message_id: str
     sender_id: str
@@ -180,11 +180,11 @@ class IncomingMessage:
 
 
 def extract_incoming_messages(
-    payload: Mapping[str, Any],
+    payload: collections.abc.Mapping[str, typing.Any],
     instagram_account_id: str,
 ) -> list[IncomingMessage]:
     """Extract only user-authored text DMs addressed to this business account."""
-    if not isinstance(payload, Mapping) or payload.get("object") != "instagram":
+    if not isinstance(payload, collections.abc.Mapping) or payload.get("object") != "instagram":
         return []
 
     found: list[IncomingMessage] = []
@@ -284,7 +284,7 @@ def truncate_utf8(text: str, max_bytes: int) -> str:
 class InboxStore:
     """SQLite queue, per-customer history, and conservative crash recovery."""
 
-    def __init__(self, database_path: Path, history_limit: int = 12) -> None:
+    def __init__(self, database_path: pathlib.Path, history_limit: int = 12) -> None:
         self.database_path = database_path
         self.history_limit = history_limit
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
@@ -371,7 +371,7 @@ class InboxStore:
             )
         return result.rowcount
 
-    def claim_next(self) -> dict[str, Any] | None:
+    def claim_next(self) -> dict[str, typing.Any] | None:
         database = sqlite3.connect(self.database_path, timeout=10)
         try:
             database.execute("BEGIN IMMEDIATE")
@@ -511,7 +511,7 @@ class InstagramMessagingClient:
             raise ValueError("Instagram-scoped recipient ID must be numeric")
         if len(text.encode("utf-8")) > MAX_INSTAGRAM_TEXT_BYTES:
             raise ValueError("Instagram text message exceeds 1000 UTF-8 bytes")
-        request = Request(
+        request = urllib.request.Request(
             self._url,
             data=json.dumps(
                 {
@@ -526,9 +526,9 @@ class InstagramMessagingClient:
             method="POST",
         )
         try:
-            with urlopen(request, timeout=self._timeout_seconds) as response:
+            with urllib.request.urlopen(request, timeout=self._timeout_seconds) as response:
                 document = json.loads(response.read().decode("utf-8"))
-        except (HTTPError, URLError, TimeoutError, OSError, ValueError):
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError, ValueError):
             raise InstagramApiError("Instagram Send API request failed") from None
         if not isinstance(document, dict):
             raise InstagramApiError("Instagram Send API returned an invalid response")
@@ -553,7 +553,7 @@ class AIClient:
                 "temperature": 0.3,
             }
         ).encode("utf-8")
-        request = Request(
+        request = urllib.request.Request(
             self._url,
             data=body,
             headers={
@@ -563,9 +563,9 @@ class AIClient:
             method="POST",
         )
         try:
-            with urlopen(request, timeout=self._timeout) as response:
+            with urllib.request.urlopen(request, timeout=self._timeout) as response:
                 document = json.loads(response.read().decode("utf-8"))
-        except (HTTPError, URLError, TimeoutError, OSError, ValueError):
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError, ValueError):
             raise AIProviderError("AI provider request failed") from None
         try:
             text = document["choices"][0]["message"]["content"]
@@ -590,7 +590,7 @@ class InstagramSupportApp:
         self.instagram = instagram or InstagramMessagingClient(config)
         self.ai = ai or AIClient(config)
 
-    def verify_challenge(self, query: Mapping[str, list[str]]) -> str | None:
+    def verify_challenge(self, query: collections.abc.Mapping[str, list[str]]) -> str | None:
         mode = query.get("hub.mode", [""])[0]
         supplied_token = query.get("hub.verify_token", [""])[0]
         challenge = query.get("hub.challenge", [""])[0]
@@ -609,7 +609,7 @@ class InstagramSupportApp:
     def verify_signature(self, body: bytes, signature: str) -> bool:
         return verify_webhook_signature(body, signature, self.config.meta_app_secret)
 
-    def accept_payload(self, payload: Mapping[str, Any]) -> int:
+    def accept_payload(self, payload: collections.abc.Mapping[str, typing.Any]) -> int:
         messages = extract_incoming_messages(
             payload,
             self.config.instagram_account_id,
@@ -620,7 +620,7 @@ class InstagramSupportApp:
                 accepted += 1
         return accepted
 
-    def process_event(self, event: Mapping[str, Any]) -> None:
+    def process_event(self, event: collections.abc.Mapping[str, typing.Any]) -> None:
         message_id = str(event["message_id"])
         sender_id = str(event["sender_id"])
         timestamp_ms = int(event["timestamp_ms"])
@@ -701,7 +701,7 @@ class InstagramSupportApp:
                 )
 
 
-class InstagramWebhookHTTPServer(ThreadingHTTPServer):
+class InstagramWebhookHTTPServer(http.server.ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
@@ -714,11 +714,11 @@ class InstagramWebhookHTTPServer(ThreadingHTTPServer):
         super().__init__(server_address, InstagramWebhookHandler)
 
 
-class InstagramWebhookHandler(BaseHTTPRequestHandler):
+class InstagramWebhookHandler(http.server.BaseHTTPRequestHandler):
     server: InstagramWebhookHTTPServer
 
     def do_GET(self) -> None:
-        path = urlsplit(self.path).path
+        path = urllib.parse.urlsplit(self.path).path
         if path == "/healthz":
             self._send_json(200, {"status": "ok"})
             return
@@ -726,7 +726,7 @@ class InstagramWebhookHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "not_found"})
             return
 
-        query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, keep_blank_values=True)
         challenge = self.server.app.verify_challenge(query)
         if challenge is None:
             self._send_json(403, {"error": "verification_failed"})
@@ -738,7 +738,7 @@ class InstagramWebhookHandler(BaseHTTPRequestHandler):
         self.wfile.write(challenge.encode("utf-8"))
 
     def do_POST(self) -> None:
-        if urlsplit(self.path).path != "/webhook":
+        if urllib.parse.urlsplit(self.path).path != "/webhook":
             self._send_json(404, {"error": "not_found"})
             return
         try:
@@ -770,7 +770,7 @@ class InstagramWebhookHandler(BaseHTTPRequestHandler):
         accepted = self.server.app.accept_payload(payload)
         self._send_json(200, {"status": "accepted", "events_enqueued": accepted})
 
-    def _send_json(self, status: int, document: dict[str, Any]) -> None:
+    def _send_json(self, status: int, document: dict[str, typing.Any]) -> None:
         body = json.dumps(document).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
@@ -778,7 +778,7 @@ class InstagramWebhookHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def log_message(self, format_string: str, *args: Any) -> None:
+    def log_message(self, format_string: str, *args: typing.Any) -> None:
         # Default HTTP logs may include the webhook query string.
         return
 
