@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -90,11 +91,43 @@ def test_arsi_toolkit_is_an_agentos_compatible_toolkit(
 ) -> None:
     from agno.agent import Agent
     from agno.db.sqlite import SqliteDb
+    from agno.models.base import Model
+    from agno.models.response import ModelResponse
     from agno.os import AgentOS
+
+    class NoCallModel(Model):
+        def invoke(self, *args: Any, **kwargs: Any) -> ModelResponse:
+            raise AssertionError("The smoke test must not call a model")
+
+        async def ainvoke(self, *args: Any, **kwargs: Any) -> ModelResponse:
+            raise AssertionError("The smoke test must not call a model")
+
+        def invoke_stream(self, *args: Any, **kwargs: Any) -> Iterator[ModelResponse]:
+            raise AssertionError("The smoke test must not call a model")
+            yield ModelResponse()
+
+        async def ainvoke_stream(
+            self, *args: Any, **kwargs: Any
+        ) -> AsyncIterator[ModelResponse]:
+            raise AssertionError("The smoke test must not call a model")
+            yield ModelResponse()
+
+        def _parse_provider_response(
+            self, response: Any, **kwargs: Any
+        ) -> ModelResponse:
+            raise AssertionError("The smoke test must not call a model")
+
+        def _parse_provider_response_delta(self, response: Any) -> ModelResponse:
+            raise AssertionError("The smoke test must not call a model")
 
     toolkit = create_arsi_toolkit(FakeArsiClient())  # type: ignore[arg-type]
     database = SqliteDb(db_file=str(tmp_path / "agentos.db"))
-    agent = Agent(name="OPMF ARSI bridge test", tools=[toolkit], db=database)
+    agent = Agent(
+        name="OPMF ARSI bridge test",
+        model=NoCallModel(id="opmf-no-call-test"),
+        tools=[toolkit],
+        db=database,
+    )
     runtime = AgentOS(agents=[agent], db=database, scheduler=False, mcp=False)
 
     assert runtime.get_app() is not None
