@@ -269,9 +269,7 @@ class OpenEvolveClient:
 
         parent_path = self._workspace_path(output_parent, "output_parent", must_exist=False)
         parent_path.mkdir(parents=True, exist_ok=True)
-        output_path = (parent_path / selected_run_id).resolve()
-        if not output_path.is_relative_to(self.workspace):
-            raise ValueError("output directory must remain inside workspace")
+        output_path_unresolved = parent_path / selected_run_id
         if output_path_unresolved.is_symlink():
             raise ValueError("output directory cannot be a symlink")
         output_path = output_path_unresolved.resolve()
