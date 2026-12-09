@@ -6,9 +6,9 @@ OPMF is an independent, modular framework for controlled experimentation with sy
 
 ## Current status
 
-**Milestone 4: ARSI bridge v1.** OPMF now includes an optional Agno AgentOS runtime adapter and a bounded subprocess bridge to an independently installed ARSI CLI. The bridge has a fixed workspace, validated relative paths, no-shell process execution, explicit timeouts, output-size limits, JSON protocol checks, and separate doctor/run/show operations.
+**Milestone 5: Agno + ARSI tool integration v1.** OPMF includes an optional Agno AgentOS runtime adapter, a bounded subprocess bridge to an independently installed ARSI CLI, and an Agno Toolkit that exposes ARSI's `doctor`, `run`, and read-only `show` operations to an AgentOS-hosted agent.
 
-The ARSI integration is verified against the public `amirkowli36/arsi` source checkout by running its credential-free minimal experiment through the OPMF bridge in CI. This proves the integration path and ARSI's deterministic demo workflow, not real-model quality improvement or autonomous production self-modification.
+The ARSI integration is verified against the public `amirkowli36/arsi` source checkout by running its credential-free minimal experiment through the OPMF bridge in CI. The Agno toolkit is also constructed inside a real AgentOS app in CI. These tests prove the integration path and deterministic demo workflow, not real-model quality improvement or autonomous production self-modification.
 
 ## Safety-first design
 
@@ -20,6 +20,7 @@ The ARSI integration is verified against the public `amirkowli36/arsi` source ch
 - ARSI runs as a separate Node.js process in a caller-selected workspace.
 - ARSI Recipes must define their own operation, evaluation, and elapsed-time budgets; OPMF adds a separate process timeout.
 - The bridge never invokes a shell and confines Recipe and plugin paths to the configured ARSI workspace.
+- The Agno Toolkit exposes only three fixed operations and imposes owner-configured timeouts.
 - No autonomous scheduler, model provider, or self-modifying deployment is enabled implicitly.
 - Production changes require tests, review, explicit human approval, and rollback.
 
@@ -69,26 +70,32 @@ python -m pip install -e ".[runtime]"
 Build an AgentOS application with an explicitly configured database:
 
 ~~~python
+from agno.agent import Agent
 from agno.db.sqlite import SqliteDb
 from opmf.integrations.agno_runtime import create_agent_os_app
 
+database = SqliteDb(db_file="data/agentos.db")
+agent = Agent(name="OPMF controller", tools=[] , db=database)
+
 app = create_agent_os_app(
-    agents=[],
-    db=SqliteDb(db_file="data/agentos.db"),
+    agents=[agent],
+    db=database,
     scheduler=False,
     mcp=False,
     tracing=False,
 )
 ~~~
 
-See [Agno runtime notes](docs/architecture/agno-runtime.md).
-
-## ARSI bridge
+## ARSI bridge and Agno tools
 
 ARSI is a separate Node.js application, not a Python library dependency. Install and build the ARSI checkout with Node.js 24.x and pnpm 11.22.0 as described in the [ARSI setup guide](https://github.com/amirkowli36/arsi/blob/master/docs/users/getting-started.md). Then point OPMF at its CLI and an existing Recipe workspace:
 
 ~~~python
+from agno.agent import Agent
+from agno.db.sqlite import SqliteDb
 from opmf.integrations.arsi_bridge import ArsiClient
+from opmf.integrations.agno_arsi import create_arsi_toolkit
+from opmf.integrations.agno_runtime import create_agent_os_app
 
 client = ArsiClient(
     command=("arsi",),
@@ -97,18 +104,25 @@ client = ArsiClient(
     plugin_dirs=("plugins",),
     timeout_seconds=900,
 )
+toolkit = create_arsi_toolkit(client, max_run_seconds=900)
+database = SqliteDb(db_file="data/agentos.db")
+agent = Agent(
+    name="OPMF evolution controller",
+    tools=[toolkit],
+    db=database,
+    instructions="Inspect readiness before starting a bounded experiment.",
+)
 
-readiness = client.doctor()
-print(readiness.payload)
-
-run = client.run("opmf-experiment-001", timeout_seconds=900)
-print(run.status)
-
-record = client.show("opmf-experiment-001")
-print(record.payload)
+app = create_agent_os_app(
+    agents=[agent],
+    db=database,
+    scheduler=False,
+    mcp=False,
+    tracing=False,
+)
 ~~~
 
-The Recipe and plugin directory must already exist inside the workspace. The Recipe owns ARSI's evaluation/operation budgets; `timeout_seconds` is an additional wall-clock limit around each CLI call. The bridge does not install ARSI, configure model credentials, create a Recipe, schedule recurring runs, or apply candidates to production. See [ARSI bridge design and limits](docs/architecture/arsi-bridge.md).
+Supply an LLM model explicitly when configuring the Agent for interactive tool selection. The toolkit exposes only `doctor_recipe`, `run_experiment`, and `show_experiment`; the maximum run duration is fixed by the host configuration, not chosen by the model. The Recipe owns ARSI's evaluation/operation budgets. The toolkit does not schedule recurring runs, install ARSI, generate Recipes, or deploy candidates. See [ARSI bridge design](docs/architecture/arsi-bridge.md) and [Agno integration notes](docs/architecture/agno-runtime.md).
 
 ## Sandbox example
 
