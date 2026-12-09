@@ -42,6 +42,8 @@ class EvolutionConfig:
                 raise ValueError(f"bounds[{name!r}] values must be finite")
             if lower_value > upper_value:
                 raise ValueError(f"bounds[{name!r}] lower value exceeds upper value")
+            if not isfinite(upper_value - lower_value):
+                raise ValueError(f"bounds[{name!r}] span is too large")
             normalized[name] = (lower_value, upper_value)
 
         object.__setattr__(self, "bounds", MappingProxyType(normalized))
@@ -74,6 +76,11 @@ class EvolutionConfig:
         mutation_sigma = float(self.mutation_sigma)
         if not isfinite(mutation_sigma) or mutation_sigma <= 0.0:
             raise ValueError("mutation_sigma must be finite and greater than 0")
+        for name, (lower, upper) in normalized.items():
+            if not isfinite((upper - lower) * mutation_sigma):
+                raise ValueError(
+                    f"mutation scale for bounds[{name!r}] is too large"
+                )
         object.__setattr__(self, "mutation_sigma", mutation_sigma)
 
         if isinstance(self.seed, bool) or not isinstance(self.seed, int):
