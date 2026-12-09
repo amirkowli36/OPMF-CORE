@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
@@ -8,7 +8,9 @@ from opmf.memory.audit import AuditEvent
 
 
 def test_audit_event_normalizes_timestamp_and_freezes_metadata() -> None:
-    local_time = datetime(2026, 12, 9, 12, 0, tzinfo=UTC(timedelta(hours=3)))
+    local_time = datetime(
+        2026, 12, 9, 12, 0, tzinfo=timezone(timedelta(hours=3))
+    )
     event = AuditEvent(
         operation="run",
         status="started",
