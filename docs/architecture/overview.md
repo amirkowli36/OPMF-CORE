@@ -1,27 +1,44 @@
-# OPMF Architecture: Initial Outline
+# OPMF Architecture
 
 ## Purpose
-OPMF is an independent, modular framework for controlled experimentation with self-improving AI systems.
 
-## Core principles
-1. **Evaluation before evolution:** no candidate is accepted without reproducible evaluation.
-2. **Isolation:** experiments run in a sandbox, separate from trusted runtime code.
-3. **Human approval:** changes that affect trusted code or deployment require explicit approval.
-4. **Traceability:** every experiment records inputs, candidate version, metrics, and decision.
-5. **Rollback:** accepted changes must remain reversible.
+OPMF is an independent, modular framework for controlled experimentation with systems that improve through candidate generation, evaluation, selection, and recorded evidence.
 
-## Initial components
-- Core: lifecycle and orchestration contracts.
-- Evolution: candidate generation and selection.
-- Evaluation: deterministic tests, metrics, and regression checks.
-- Memory: experiment history and reusable findings.
-- Sandbox: isolated execution boundary.
-- Integrations: adapters to external agent/evolution systems.
+## Implemented in evolution core v1
 
-## Non-goals for the first milestone
-- Autonomous modification of production code.
-- Unrestricted tool or network access for generated candidates.
-- Copying implementation code from reference repositories before license review.
+1. **Candidate model:** immutable, numeric parameter maps with generation and parent identifiers.
+2. **Evaluation contract:** trusted evaluators return a finite objective score, optional numeric metrics, and pass/fail status.
+3. **Mutation:** seeded Gaussian perturbation, clamped to explicit per-parameter bounds.
+4. **Selection:** tournament parent choice and deterministic elitist survival.
+5. **Resource limits:** fixed generation count and maximum evaluation budget.
+6. **History:** complete run results can be appended to a versioned JSONL ledger.
 
-## First implementation milestone
-Establish package layout, baseline tests, and explicit interfaces before implementing mutation or autonomous agent behavior.
+The engine supports minimization or maximization and is deterministic for the same configuration, initial candidate, and evaluator behavior.
+
+## Safety boundaries
+
+- Candidate values are data, not executable programs.
+- The engine never executes candidate-supplied Python, shell commands, or generated source code.
+- Evaluators are trusted Python components. Do not pass untrusted evaluator code into the process.
+- Untrusted evaluation workloads require a separately designed sandbox boundary before they are connected.
+- The engine never modifies source files, commits changes, or deploys candidates.
+- Production changes require regression evaluation, human approval, and a rollback path.
+
+## Current limitations
+
+- The initial mutation operator supports bounded numeric parameters only.
+- The first selector uses tournament parent choice and elitist survival; crossover and adaptive strategies are not included.
+- JSONL history is append-only and intended for a single writer. Multi-process coordination and tamper-evident storage are future work.
+- The sandbox, agent, and external integration packages are extension points, not implemented services.
+- The current tests establish core behavior; they do not prove improvement for every possible objective function.
+
+## Next engineering stages
+
+1. Expand deterministic tests and benchmark the optimizer on known objective functions.
+2. Add a sandbox contract for untrusted workloads, with strict resource and filesystem boundaries.
+3. Add pluggable candidate representations for prompts and agent configurations.
+4. Add higher-level agent and model integrations only after the core and sandbox interfaces are validated.
+
+## License and reference-code policy
+
+Reference repositories are for technical research. Forking does not grant permission to copy code. Check each repository's actual license, file-level notices, dependencies, and attribution requirements before any reuse. Prefer independent implementations when compatibility is unclear.
