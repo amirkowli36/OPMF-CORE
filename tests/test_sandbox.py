@@ -58,6 +58,13 @@ def test_workspace_must_exist_and_be_a_directory(tmp_path: Path) -> None:
         runner.build_command(["python", "-V"], comma_path)
 
 
+def test_workspace_cannot_be_a_filesystem_root() -> None:
+    runner = DockerSandboxRunner()
+
+    with pytest.raises(ValueError, match="filesystem root"):
+        runner.build_command(["python", "-V"], Path("/"))
+
+
 def test_config_rejects_unsafe_or_invalid_limits() -> None:
     with pytest.raises(ValueError, match="image"):
         SandboxConfig(image="python:latest;touch /tmp/pwned")
