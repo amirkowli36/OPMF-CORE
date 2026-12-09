@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -40,7 +38,7 @@ def make_run_result() -> Any:
 
 
 @pytest.fixture
-def postgres_engine() -> Iterator[tuple[Any, str]]:
+def postgres_engine() -> Any:
     sqlalchemy = pytest.importorskip("sqlalchemy")
     pytest.importorskip("psycopg")
     engine = sqlalchemy.create_engine(POSTGRES_URL, pool_pre_ping=True)
@@ -79,7 +77,13 @@ def test_postgres_history_roundtrip_and_digest_detection(
         connection.execute(
             update(store.table)
             .where(store.table.c.run_id == result.run_id)
-            .values(payload={"schema_version": 1, "run_id": result.run_id, "history": []})
+            .values(
+                payload={
+                    "schema_version": 1,
+                    "run_id": result.run_id,
+                    "history": [],
+                }
+            )
         )
     with pytest.raises(ValueError, match="digest mismatch"):
         store.get(result.run_id)
