@@ -100,7 +100,7 @@ class OpenEvolveSandboxEvaluator:
         self.max_candidate_bytes = max_candidate_bytes
         self.runner = runner or DockerSandboxRunner(
             SandboxConfig(
-                image="python:3.12-slim",
+                image="opmf-openevolve-evaluator:0.1.0",
                 timeout_seconds=120,
                 memory_limit="1g",
                 cpu_limit=2.0,
