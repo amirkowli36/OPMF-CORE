@@ -6,7 +6,7 @@ OPMF is an independent, modular framework for controlled experimentation with sy
 
 ## Current status
 
-**Milestone 12: natural-language product intent planning and capability composition.** OPMF now exposes the pinned OpenEvolve engine through a fixed-configuration Agno Toolkit, persists completed code-evolution summaries in a dedicated PostgreSQL table, and records start/result audit events. The agent can start a configured run and inspect its stored result, but cannot change paths, model configuration, Docker settings, or iteration budget.
+**Milestone 13: natural-language product planning, capability composition, and resource discovery.** OPMF now exposes the pinned OpenEvolve engine through a fixed-configuration Agno Toolkit, persists completed code-evolution summaries in a dedicated PostgreSQL table, and records start/result audit events. The agent can start a configured run and inspect its stored result, but cannot change paths, model configuration, Docker settings, or iteration budget.
 
 The worker stage adds PostgreSQL-backed idempotent jobs, atomic lease claims, heartbeat renewal, bounded retries, expiry recovery, and allowlisted AgentOS job submission/status tools. Host-configured ARSI/OpenEvolve handlers and the customer.generate product handler are registered. The delivery model is at-least-once, so handlers must be idempotent.
 
@@ -496,3 +496,60 @@ models. External material must be staged, attributed, license/security checked,
 dependency-pinned, and evaluated in an isolated environment before a capability
 can be registered. Search results or model-generated code must never be copied
 directly into the production core or merged into `main` without verification.
+
+
+## Multi-source resource discovery
+
+OPMF can search host-configured resource catalogs for repositories, packages, AI
+models, documentation/API tools, and design assets. The first adapters cover GitHub
+repository search, npm package search, Hugging Face model search, and optional Brave
+web/image search. Search results are normalized into provenance-aware candidates and
+returned as a durable `resource.discover` job result.
+
+~~~python
+import os
+
+from opmf.resources import (
+    ResourceDiscoveryService,
+    ResourceKind,
+    ResourceQuery,
+    create_default_resource_providers,
+)
+
+discovery = ResourceDiscoveryService(
+    create_default_resource_providers(
+        github_token=os.getenv("OPMF_GITHUB_TOKEN"),
+        huggingface_token=os.getenv("OPMF_HUGGINGFACE_TOKEN"),
+        brave_api_key=os.getenv("OPMF_BRAVE_API_KEY"),  # Optional
+    )
+)
+report = discovery.search(
+    ResourceQuery(
+        query="restaurant website React menu",
+        kinds=(
+            ResourceKind.REPOSITORY,
+            ResourceKind.PACKAGE,
+            ResourceKind.MODEL,
+            ResourceKind.DOCUMENTATION,
+            ResourceKind.API_TOOL,
+            ResourceKind.DESIGN_ASSET,
+        ),
+        limit_per_provider=8,
+    )
+)
+~~~
+
+The durable handler is created with a host-configured service using
+`create_resource_discovery_handler(discovery)`. Add the handler to the worker's
+host-owned handler map and explicitly allowlist `resource.discover` in the AgentOS
+job toolkit. Its payload accepts only a request ID, query, and category list; provider
+credentials never come from the agent.
+
+This milestone is discovery, not unrestricted self-installation. Providers return
+metadata and source links without downloading, installing, or executing content.
+A separate evidence gate requires an immutable revision, SHA-256 content hash,
+allowlisted license, SBOM hash, verified provenance, security scan, and passing
+no-network sandbox tests before it can produce a reviewable integration proposal.
+The proposal does not edit `main` or deploy anything. Source staging, dependency
+scanning, sandbox evaluation, and automatic PR creation are the next integration
+stage. See [Resource discovery and controlled integration](docs/architecture/resource-discovery.md).
