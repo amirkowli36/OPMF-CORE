@@ -7,6 +7,8 @@ from collections.abc import Callable, Mapping
 from opmf.memory.jobs import Job
 from opmf.products.factory import ProductBuildFactory
 from opmf.products.models import ProductSpec
+from opmf.products.request_router import ProductRequestCoordinator
+from opmf.resources import ResourceDiscoveryService
 
 
 def create_customer_product_handler(
@@ -82,10 +84,9 @@ def create_customer_product_request_handler(
     return handle
 
 
-
 def create_autonomous_customer_request_handler(
     factory: ProductBuildFactory,
-    discovery_service,
+    discovery_service: ResourceDiscoveryService,
 ) -> Callable[[Job], Mapping[str, object]]:
     """Route a customer request to a product build or automatic resource discovery.
 
@@ -93,9 +94,6 @@ def create_autonomous_customer_request_handler(
     endpoints, allowed sources, and network settings are never job-controlled.
     """
     from uuid import UUID
-
-    from opmf.products.request_router import ProductRequestCoordinator
-    from opmf.resources import ResourceDiscoveryService
 
     if not isinstance(factory, ProductBuildFactory):
         raise TypeError("factory must be a ProductBuildFactory")
