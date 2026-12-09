@@ -157,6 +157,54 @@ Supply an LLM model explicitly when configuring the Agent for interactive tool s
 
 Audit records contain operation, status, actor, experiment ID, duration, and selected non-sensitive metadata. They do not store raw stdout/stderr or credentials. If the start event cannot be written, the ARSI operation does not begin. If the completion event cannot be written, the start record remains and the outcome must be treated as uncertain until inspected. Configure database roles with only the required privileges; application-level append-only APIs are not a substitute for database permissions or backups.
 
+## OpenEvolve code evolution
+
+Install the pinned fork as an optional dependency and build the isolated evaluator image:
+
+~~~bash
+python -m pip install -e ".[openevolve]"
+docker build -f docker/openevolve-evaluator.Dockerfile -t opmf-openevolve-evaluator:0.1.0 .
+~~~
+
+The evaluator image includes the pinned OpenEvolve package and its runtime dependencies. Add project-specific evaluation dependencies by deriving a new image from opmf-openevolve-evaluator:0.1.0. The image must already exist locally; OPMF does not pull images during a run.
+
+Create a workspace containing an initial Python program, a trusted evaluation folder with evaluator.py and any fixtures, an OpenEvolve YAML config with at least one LLM model, and a separate output directory.
+
+Example invocation:
+
+~~~python
+from opmf.integrations.openevolve import OpenEvolveClient
+from opmf.sandbox import SandboxConfig
+
+client = OpenEvolveClient(
+    workspace="./workspace",
+    sandbox_config=SandboxConfig(
+        image="opmf-openevolve-evaluator:0.1.0",
+        timeout_seconds=120,
+        memory_limit="1g",
+        cpu_limit=2.0,
+    ),
+)
+
+result = client.run(
+    initial_program="initial.py",
+    evaluation_bundle="evaluation",
+    evaluator_file="evaluator.py",
+    config_file="configs/openevolve.yaml",
+    iterations=30,
+    run_id="first-benchmark",
+)
+
+print(result.best_score)
+print(result.metrics)
+print(result.best_code_path)
+print(result.best_code_sha256)
+~~~
+
+The initial program, config, evaluation bundle, and output directory must remain inside the configured workspace. The evaluation bundle is copied for every candidate; environment files, virtual environments, Git directories, symlinks, and common dependency/build directories are not copied. The candidate and evaluator execute in a fresh Docker container with network disabled and the workspace mounted read-only. **The evaluator must launch the candidate as a separate subprocess and compute scores itself; do not import candidate code into the evaluator process.** An imported candidate can inspect or alter the evaluator's in-process state and forge a score. OpenEvolve itself runs outside that container so it can call the configured model provider and write checkpoints. The model API key is therefore available only to the host-side OpenEvolve process, not to the candidate container.
+
+The v1 adapter accepts Python programs and numeric evaluation metrics. It retains the best candidate under the run output folder but never changes the original program, merges a branch, or deploys anything. See [OpenEvolve adapter design](docs/architecture/openevolve.md).
+
 ## ARSI bridge and Agno tools
 
 ARSI is a separate Node.js application, not a Python library dependency. Install and build the ARSI checkout with Node.js 24.x and pnpm 11.22.0 as described in the [ARSI setup guide](https://github.com/amirkowli36/arsi/blob/master/docs/users/getting-started.md). The bridge exposes `doctor`, `run`, and `show`; the toolkit exposes the corresponding bounded operations to AgentOS.

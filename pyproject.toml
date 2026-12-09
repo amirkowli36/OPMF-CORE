@@ -14,6 +14,7 @@ dependencies = []
 dev = ["pytest>=8", "ruff>=0.6"]
 runtime = ["agno[os,scheduler]==3.3.2"]
 postgres = ["sqlalchemy>=2.0", "psycopg[binary]>=3.2"]
+openevolve = ["openevolve @ git+https://github.com/amirkowli36/openevolve.git@b5208b4d605e26f4383f0ea80fea02f06c9b217c"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

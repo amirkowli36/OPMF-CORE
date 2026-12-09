@@ -31,6 +31,26 @@ jobs:
       - name: Check formatting and lint
         run: python -m ruff check .
 
+  openevolve-integration:
+    runs-on: ubuntu-latest
+    env:
+      OPMF_TEST_DOCKER_IMAGE: opmf-openevolve-evaluator:0.1.0
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install pinned OpenEvolve fork and test dependencies
+        run: python -m pip install -e ".[dev,openevolve]"
+      - name: Build the isolated OpenEvolve evaluation image
+        run: docker build -f docker/openevolve-evaluator.Dockerfile -t opmf-openevolve-evaluator:0.1.0 .
+      - name: Verify OpenEvolve adapter and real sandboxed candidate evaluation
+        run: python -m pytest -q tests/test_openevolve.py
+      - name: Check formatting and lint
+        run: python -m ruff check .
+
   postgres-integration:
     runs-on: ubuntu-latest
     services:

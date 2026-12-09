@@ -57,10 +57,23 @@ The sandbox adapter is not yet connected to the evolution engine. See [Sandbox v
 
 This establishes PostgreSQL-backed persistence and a scheduler/queue-capable AgentOS runtime. It does not create a recurring ARSI schedule, a long-running evolution worker, or production self-modification automatically.
 
+## Implemented in OpenEvolve adapter v1
+
+1. **Pinned optional dependency:** OPMF installs the user's OpenEvolve fork at a fixed commit through the openevolve extra.
+2. **Separate evolution interface:** OpenEvolve evolves Python source programs; it does not replace OPMF's numeric-parameter EvolutionEngine.
+3. **Isolated candidate evaluation:** OPMF copies each generated candidate and a trusted evaluation bundle to a temporary directory, then invokes a fresh Docker container.
+4. **Container limits:** the candidate container has no network, read-only root and workspace, dropped capabilities, no-new-privileges, and configured CPU, memory, process, and wall-clock limits.
+5. **Host/container separation:** OpenEvolve and LLM-provider communication remain on the host. Candidate code and the evaluation module run only in the container; no host API keys are passed into it.
+6. **Retained evidence:** the selected candidate is written under a unique run-output directory with metrics and a SHA-256 hash. The initial program is not overwritten.
+7. **Verification:** CI installs the pinned fork, tests the adapter without model calls, builds the evaluator image, and runs an actual candidate/evaluator pair inside Docker.
+
 ## Safety boundaries
 
 - Candidate values in the OPMF numeric optimizer are data, not executable programs.
-- The engine never executes candidate-supplied Python, shell commands, or generated source code.
+- The numeric engine never executes candidate-supplied Python, shell commands, or generated source code.
+- OpenEvolve model calls run on the host process; configure credentials only in the host environment or OpenEvolve config.
+- The OpenEvolve candidate container receives no environment secrets and has network disabled. Its workspace mount is read-only.
+- The evaluation bundle is trusted application code and shares a container with the candidate; it must run candidates as separate subprocesses, never import them into the evaluator process, and independently compute scores rather than trust candidate-reported metrics.
 - Evaluators are trusted Python components. Do not pass untrusted evaluator code into the process.
 - Docker is defense-in-depth, not a perfect security boundary. Hostile workloads require a dedicated patched host or VM; stronger multi-tenant isolation should use microVMs or disposable VMs.
 - The sandbox must not receive the Docker socket or secrets.
@@ -83,14 +96,17 @@ This establishes PostgreSQL-backed persistence and a scheduler/queue-capable Age
 - ARSI is invoked as a subprocess; there is no long-running worker or automatic Recipe generation yet.
 - Scheduler and durable queue support can be enabled, but no recurring ARSI job is registered automatically.
 - ARSI's candidate-editing environment and evaluator must be configured by the Recipe. The OPMF Docker sandbox is not automatically imposed on ARSI's subprocesses.
-- OpenEvolve, EvoAgentX, DSPy, and EvoSkill are not yet integrated.
+- OpenEvolve v1 supports Python source and numeric evaluation metrics. Project-specific dependencies must be included in a derived evaluator image.
+- OpenEvolve is not yet exposed as an AgentOS Toolkit and its run results are not yet written into PostgresHistoryStore.
+- EvoAgentX, DSPy, and EvoSkill are not yet integrated.
 - The current tests establish core behavior, the ARSI credential-free integration path, AgentOS toolkit registration, and PostgreSQL persistence; they do not prove improvement for every objective function or complete resistance to container escapes.
 
 ## Next engineering stages
 
-1. Integrate OpenEvolve, EvoAgentX, DSPy, and EvoSkill behind isolated adapters.
-2. Add a supervised evolution worker and explicit recurring ARSI schedule with recovery/idempotency.
-3. Add end-to-end benchmarks, candidate comparison, approval, rollback, and recovery tests.
+1. Expose OpenEvolve through an owner-bounded AgentOS Toolkit and write run summaries/audit events to PostgreSQL.
+2. Integrate EvoAgentX, DSPy, and EvoSkill behind separate adapters.
+3. Add a supervised evolution worker and explicit recurring schedule with recovery/idempotency.
+4. Add end-to-end benchmarks, candidate comparison, approval, rollback, and recovery tests.
 
 ## License and reference-code policy
 
