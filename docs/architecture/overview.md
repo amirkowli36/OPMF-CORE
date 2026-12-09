@@ -67,6 +67,17 @@ This establishes PostgreSQL-backed persistence and a scheduler/queue-capable Age
 6. **Retained evidence:** the selected candidate is written under a unique run-output directory with metrics and a SHA-256 hash. The initial program is not overwritten.
 7. **Verification:** CI installs the pinned fork, tests the adapter without model calls, builds the evaluator image, and runs an actual candidate/evaluator pair inside Docker.
 
+## Implemented in OpenEvolve AgentOS integration v1
+
+1. **Fixed host configuration:** the Agno Toolkit receives workspace paths, evaluator, model config, iteration count, target, output folder, and Docker settings from the host application; the model cannot alter them.
+2. **Restricted tool surface:** the agent can start a configured run with a run ID and inspect an existing persisted summary. It cannot change source paths, budgets, Git state, or deployment.
+3. **Durable result summaries:** PostgresOpenEvolveRunStore stores best score, metrics, candidate path/hash, and output directory in a separate schema-versioned table with a SHA-256 digest.
+4. **Audit lifecycle:** a started event must persist before OpenEvolve begins; a terminal event records success/failure and non-sensitive summary metadata.
+5. **Duplicate prevention:** an existing run ID is rejected before a new engine invocation; the database primary key also prevents duplicate stored summaries.
+6. **Verification:** unit tests verify fixed arguments, audit ordering, duplicate protection, persistence failures, and AgentOS tool registration. PostgreSQL CI tests actual summary round-trips, duplicate rejection, and integrity digest detection.
+
+The toolkit does not create schedules or workers. It provides bounded, manually or externally triggered execution through AgentOS, with persistent result and audit records.
+
 ## Safety boundaries
 
 - Candidate values in the OPMF numeric optimizer are data, not executable programs.
@@ -92,21 +103,20 @@ This establishes PostgreSQL-backed persistence and a scheduler/queue-capable Age
 - The first selector uses tournament parent choice and elitist survival; crossover and adaptive strategies are not included.
 - JSONL history is append-only and intended for a single writer. Multi-process coordination and tamper-evident storage are future work.
 - The Docker sandbox adapter is not yet integrated with the evaluator protocol.
-- The Agno runtime adapter provides runtime construction and an ARSI Toolkit; it does not yet register OPMF's own orchestrator or evaluator agents.
+- The Agno runtime adapter provides runtime construction plus ARSI and OpenEvolve toolkits; it does not yet register a full autonomous orchestrator, long-running worker, or recurring evolution schedule.
 - ARSI is invoked as a subprocess; there is no long-running worker or automatic Recipe generation yet.
 - Scheduler and durable queue support can be enabled, but no recurring ARSI job is registered automatically.
 - ARSI's candidate-editing environment and evaluator must be configured by the Recipe. The OPMF Docker sandbox is not automatically imposed on ARSI's subprocesses.
 - OpenEvolve v1 supports Python source and numeric evaluation metrics. Project-specific dependencies must be included in a derived evaluator image.
-- OpenEvolve is not yet exposed as an AgentOS Toolkit and its run results are not yet written into PostgresHistoryStore.
+- OpenEvolve is exposed through a separate host-configured AgentOS Toolkit and its summaries are written to PostgresOpenEvolveRunStore; it does not reuse the numeric RunResult schema.
 - EvoAgentX, DSPy, and EvoSkill are not yet integrated.
 - The current tests establish core behavior, the ARSI credential-free integration path, AgentOS toolkit registration, and PostgreSQL persistence; they do not prove improvement for every objective function or complete resistance to container escapes.
 
 ## Next engineering stages
 
-1. Expose OpenEvolve through an owner-bounded AgentOS Toolkit and write run summaries/audit events to PostgreSQL.
-2. Integrate EvoAgentX, DSPy, and EvoSkill behind separate adapters.
-3. Add a supervised evolution worker and explicit recurring schedule with recovery/idempotency.
-4. Add end-to-end benchmarks, candidate comparison, approval, rollback, and recovery tests.
+1. Integrate EvoAgentX, DSPy, and EvoSkill behind separate adapters.
+2. Add a supervised evolution worker and explicit recurring schedule with recovery/idempotency.
+3. Add end-to-end benchmarks, candidate comparison, approval, rollback, and recovery tests.
 
 ## License and reference-code policy
 

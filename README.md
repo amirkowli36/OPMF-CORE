@@ -6,7 +6,7 @@ OPMF is an independent, modular framework for controlled experimentation with sy
 
 ## Current status
 
-**Milestone 6: PostgreSQL persistence, audit, and durable AgentOS setup.** OPMF now supports PostgreSQL-backed evolution history and audit events, can share an Agno `PostgresDb` engine, and can configure AgentOS scheduling and durable queue execution explicitly. The Agno Toolkit records ARSI operation-start and operation-result events when an audit store is supplied.
+**Milestone 8: OpenEvolve AgentOS tools and PostgreSQL run records.** OPMF now exposes the pinned OpenEvolve engine through a fixed-configuration Agno Toolkit, persists completed code-evolution summaries in a dedicated PostgreSQL table, and records start/result audit events. The agent can start a configured run and inspect its stored result, but cannot change paths, model configuration, Docker settings, or iteration budget.
 
 The ARSI integration is verified against the public `amirkowli36/arsi` source checkout by running its credential-free minimal experiment through the OPMF bridge in CI. PostgreSQL persistence is tested against a real PostgreSQL 16 service. These tests prove persistence and integration behavior, not real-model quality improvement or autonomous production self-modification.
 
@@ -21,7 +21,8 @@ The ARSI integration is verified against the public `amirkowli36/arsi` source ch
 - ARSI Recipes must define their own operation, evaluation, and elapsed-time budgets; OPMF adds a separate process timeout.
 - The bridge never invokes a shell and confines Recipe and plugin paths to the configured ARSI workspace.
 - The Agno Toolkit exposes only three fixed operations and imposes owner-configured timeouts.
-- When audit storage is enabled, a start event must persist before an ARSI operation begins.
+- When audit storage is enabled, a start event must persist before an ARSI or OpenEvolve operation begins.
+- OpenEvolve's AgentOS Toolkit exposes only run-by-ID and show-by-ID; it does not expose file editing, Git, merge, or deployment actions.
 - No autonomous scheduler, model provider, or self-modifying deployment is enabled implicitly.
 - Production changes require tests, review, explicit human approval, and rollback.
 
@@ -205,6 +206,92 @@ The initial program, config, evaluation bundle, and output directory must remain
 
 The v1 adapter accepts Python programs and numeric evaluation metrics. It retains the best candidate under the run output folder but never changes the original program, merges a branch, or deploys anything. See [OpenEvolve adapter design](docs/architecture/openevolve.md).
 
+## Expose OpenEvolve through AgentOS and PostgreSQL
+
+The toolkit exposes only two operations to the agent: run one host-configured evolution experiment using a supplied run ID, and read a previously persisted summary. Source paths, evaluator, model config, target score, output directory, Docker image, resource limits, and iteration count remain host-side settings.
+
+Install the runtime and PostgreSQL extras:
+
+~~~bash
+python -m pip install -e ".[runtime,postgres,openevolve]"
+~~~
+
+Example host configuration:
+
+~~~python
+import os
+
+from agno.agent import Agent
+from agno.db.postgres import PostgresDb
+from opmf.integrations.agno_openevolve import create_openevolve_toolkit
+from opmf.integrations.agno_runtime import create_agent_os
+from opmf.integrations.openevolve import OpenEvolveClient
+from opmf.memory.postgres import (
+    PostgresAuditStore,
+    PostgresOpenEvolveRunStore,
+)
+from opmf.sandbox import SandboxConfig
+
+database = PostgresDb(
+    db_url=os.environ["OPMF_DATABASE_URL"],
+    db_schema="opmf",
+)
+run_store = PostgresOpenEvolveRunStore(
+    engine=database.db_engine,
+    schema=database.db_schema,
+)
+audit_store = PostgresAuditStore(
+    engine=database.db_engine,
+    schema=database.db_schema,
+)
+
+client = OpenEvolveClient(
+    workspace="./workspace",
+    sandbox_config=SandboxConfig(
+        image="opmf-openevolve-evaluator:0.1.0",
+        timeout_seconds=120,
+        memory_limit="1g",
+        cpu_limit=2.0,
+    ),
+)
+toolkit = create_openevolve_toolkit(
+    client,
+    initial_program="initial.py",
+    evaluation_bundle="evaluation",
+    evaluator_file="evaluator.py",
+    config_file="configs/openevolve.yaml",
+    iterations=25,
+    target_score=None,
+    output_parent="openevolve-runs",
+    run_store=run_store,
+    audit_store=audit_store,
+    actor_id="opmf-evolution-agent",
+)
+
+# Supply an application-configured Agno Model instance here.
+agent = Agent(
+    name="OPMF code evolution controller",
+    model=configured_model,
+    tools=[toolkit],
+    db=database,
+    instructions="Inspect existing run results before starting a new experiment.",
+)
+runtime = create_agent_os(
+    agents=[agent],
+    db=database,
+    scheduler=False,
+    durable_queue=False,
+    tracing=True,
+)
+app = runtime.get_app()
+~~~
+
+The agent receives only \`run_code_evolution(run_id)\` and \`show_code_evolution(run_id)\`. The fixed iteration budget is capped at 1,000 by the toolkit factory. Every run writes a start event before execution, stores a versioned summary with SHA-256 integrity checking, then records a terminal audit event. Reusing an existing run ID is rejected; inspect the stored summary instead of rerunning it.
+
+The stored summary contains score, metrics, best-candidate path and hash, and output directory. It does not duplicate candidate source code in PostgreSQL. Candidate code remains in the workspace output folder. The toolkit does not schedule recurring runs, change the input program, write Git branches, merge, or deploy. Scheduler/worker orchestration and approval/rollback are separate stages.
+
+See [OpenEvolve AgentOS integration](docs/architecture/openevolve-agentos.md).
+
 ## ARSI bridge and Agno tools
 
 ARSI is a separate Node.js application, not a Python library dependency. Install and build the ARSI checkout with Node.js 24.x and pnpm 11.22.0 as described in the [ARSI setup guide](https://github.com/amirkowli36/arsi/blob/master/docs/users/getting-started.md). The bridge exposes `doctor`, `run`, and `show`; the toolkit exposes the corresponding bounded operations to AgentOS.
@@ -232,10 +319,10 @@ See [sandbox security notes](docs/architecture/sandbox.md).
 - src/opmf/core: immutable candidate, evaluation, and run models
 - src/opmf/evolution: configuration, mutation, selection, and engine
 - src/opmf/evaluation: evaluator protocol
-- src/opmf/memory: JSONL and PostgreSQL history, audit event contracts
+- src/opmf/memory: JSONL and PostgreSQL history, OpenEvolve run summaries, audit event contracts
 - src/opmf/sandbox: Docker-backed isolated command runner
 - src/opmf/agents: reserved for agent integrations
-- src/opmf/integrations: optional Agno and ARSI adapters
+- src/opmf/integrations: optional Agno, ARSI, and OpenEvolve adapters
 - tests: automated regression and integration smoke tests
 - docs: architecture and development notes
 - research: reference-project and license audits
@@ -245,7 +332,7 @@ See [sandbox security notes](docs/architecture/sandbox.md).
 Python 3.11 or newer.
 
 ~~~bash
-python -m pip install -e ".[dev,runtime,postgres]"
+python -m pip install -e ".[dev,runtime,postgres,openevolve]"
 python -m pytest -q
 python -m ruff check .
 ~~~
