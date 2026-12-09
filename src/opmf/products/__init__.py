@@ -8,6 +8,7 @@ from opmf.products.factory import (
     ProductValidationError,
 )
 from opmf.products.models import ProductSpec
+from opmf.products.registry import ProductTemplate, get_product_template
 from opmf.products.validation import DockerProductValidator
 
 __all__ = [
@@ -17,5 +18,7 @@ __all__ = [
     "ProductRecoveryRequiredError",
     "ProductRequestConflictError",
     "ProductSpec",
+    "ProductTemplate",
     "ProductValidationError",
+    "get_product_template",
 ]

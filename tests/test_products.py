@@ -108,3 +108,38 @@ def test_corrupt_release_report_requires_inspection(tmp_path: Path) -> None:
 
     with pytest.raises(ProductRecoveryRequiredError):
         factory.build(make_spec())
+
+
+
+def test_instagram_template_is_registered_and_packaged(tmp_path: Path) -> None:
+    validator = PassingValidator()
+    factory = ProductBuildFactory(tmp_path, validator=validator)
+    spec = ProductSpec(
+        request_id="0c9f88ee-07fc-4d1e-9a77-bf0b1d3ce931",
+        product_type="instagram.dm_support",
+        project_name="instagram_support_bot",
+        display_name="Instagram Support",
+        description="Official Instagram DM support template.",
+    )
+
+    result = factory.build(spec)
+
+    assert result.product_type == "instagram.dm_support"
+    assert result.reused_existing is False
+    with zipfile.ZipFile(result.archive_path) as archive:
+        names = set(archive.namelist())
+    assert "instagram_support_bot/bot.py" in names
+    assert "instagram_support_bot/.env.example" in names
+    assert "instagram_support_bot/Dockerfile" in names
+    assert "instagram_support_bot/tests/test_bot.py" in names
+
+
+def test_registry_rejects_unregistered_product_type() -> None:
+    with pytest.raises(ValueError, match="unsupported product_type"):
+        ProductSpec(
+            request_id="0c9f88ee-07fc-4d1e-9a77-bf0b1d3ce931",
+            product_type="instagram.scrape_private_accounts",
+            project_name="unsafe_bot",
+            display_name="Unsafe",
+            description="",
+        )

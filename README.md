@@ -6,9 +6,9 @@ OPMF is an independent, modular framework for controlled experimentation with sy
 
 ## Current status
 
-**Milestone 10: customer Telegram product factory foundation.** OPMF now exposes the pinned OpenEvolve engine through a fixed-configuration Agno Toolkit, persists completed code-evolution summaries in a dedicated PostgreSQL table, and records start/result audit events. The agent can start a configured run and inspect its stored result, but cannot change paths, model configuration, Docker settings, or iteration budget.
+**Milestone 11: registered customer Telegram and Instagram product templates.** OPMF now exposes the pinned OpenEvolve engine through a fixed-configuration Agno Toolkit, persists completed code-evolution summaries in a dedicated PostgreSQL table, and records start/result audit events. The agent can start a configured run and inspect its stored result, but cannot change paths, model configuration, Docker settings, or iteration budget.
 
-The worker stage adds PostgreSQL-backed idempotent jobs, atomic lease claims, heartbeat renewal, bounded retries, expiry recovery, and allowlisted AgentOS job submission/status tools. It is a generic execution foundation: ARSI/OpenEvolve and customer-product handlers are not wired into the queue yet. The delivery model is at-least-once, so handlers must be idempotent.
+The worker stage adds PostgreSQL-backed idempotent jobs, atomic lease claims, heartbeat renewal, bounded retries, expiry recovery, and allowlisted AgentOS job submission/status tools. Host-configured ARSI/OpenEvolve handlers and the customer.generate product handler are registered. The delivery model is at-least-once, so handlers must be idempotent.
 
 The ARSI integration is verified against the public `amirkowli36/arsi` source checkout by running its credential-free minimal experiment through the OPMF bridge in CI. PostgreSQL persistence is tested against a real PostgreSQL 16 service. These tests prove persistence and integration behavior, not real-model quality improvement or autonomous production self-modification.
 

@@ -112,6 +112,20 @@ The ARSI handler treats the engine's own non-success terminal status as a failed
 
 The first product is a reusable Telegram support baseline, not a fully customized business integration. Arbitrary prompt-to-code generation, Instagram, customer-specific integrations and automatic customer deployment are not implemented yet. Customers supply and pay for their own Telegram/model credentials, servers and API usage.
 
+
+## Registered customer product templates
+
+OPMF selects project scaffolds through a host-owned ProductTemplate registry. The customer job payload can name a registered product type but cannot supply a package path, filename, shell command, model endpoint, credential, or output directory.
+
+The registry currently contains:
+
+1. telegram.ai_support: Telegram long polling, SQLite conversation state, customer-owned OpenAI-compatible model endpoint, and a non-root Docker image.
+2. instagram.dm_support: Meta Instagram Login Send API, signed Webhook endpoint, idempotent SQLite inbox, bounded conversation history, disclosure of automated replies, and a non-root Docker image.
+
+Each generated project is tested using the Docker sandbox with no network, read-only workspace/root, dropped capabilities, no-new-privileges, and resource limits. Product manifests contain request fingerprints and per-file SHA-256 digests; release reports contain the ZIP checksum. Repeated identical requests reuse the verified release. Corrupt, incomplete, or conflicting output fails closed.
+
+The Instagram template follows Meta's Instagram API with Instagram Login. It requires an Instagram Professional account, an Instagram User access token with the messaging permissions, App Secret and webhook verification token. Meta App Review/Advanced Access and app publication are needed for broader customer access/live webhooks. The template deliberately sends replies only after a user message and enforces a conservative 24-hour window; it does not scrape, send cold DMs, or automate promotions. The customer owns API keys and server deployment.
+
 ## Safety boundaries
 
 - Candidate values in the OPMF numeric optimizer are data, not executable programs.

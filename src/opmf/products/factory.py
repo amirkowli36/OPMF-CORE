@@ -16,6 +16,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Protocol
 
 from opmf.products.models import ProductSpec
+from opmf.products.registry import get_product_template
 
 
 class ProductValidationError(RuntimeError):
@@ -79,8 +80,8 @@ def _safe_relative_path(name: str) -> PurePosixPath:
     return path
 
 
-def _read_template() -> dict[str, bytes]:
-    root = resource_files("opmf.products.template_files.telegram_ai_support")
+def _read_template(package_name: str) -> dict[str, bytes]:
+    root = resource_files(package_name)
     collected: dict[str, bytes] = {}
     total_bytes = 0
 
@@ -110,7 +111,7 @@ def _read_template() -> dict[str, bytes]:
 
     walk(root, PurePosixPath())
     if not collected:
-        raise ProductValidationError("Telegram support template is empty")
+        raise ProductValidationError("registered product template is empty")
     return collected
 
 
@@ -166,9 +167,7 @@ class ProductBuildFactory:
     def build(self, spec: ProductSpec) -> ProductBuildResult:
         if not isinstance(spec, ProductSpec):
             raise TypeError("spec must be a ProductSpec")
-        if spec.product_type != "telegram.ai_support":
-            raise ValueError(f"unsupported product type: {spec.product_type}")
-
+        template = get_product_template(spec.product_type)
         final_dir = self.output_root / spec.request_id
         if final_dir.is_symlink():
             raise ProductRecoveryRequiredError(
@@ -186,7 +185,7 @@ class ProductBuildFactory:
         try:
             project_dir = stage_dir / spec.project_name
             project_dir.mkdir()
-            template_files = _read_template()
+            template_files = _read_template(template.package_name)
 
             for name, content in sorted(template_files.items()):
                 relative = _safe_relative_path(name)
@@ -225,7 +224,7 @@ class ProductBuildFactory:
                 "description": spec.description,
                 "request_sha256": spec.fingerprint,
                 "generator_version": self.generator_version,
-                "template_version": 1,
+                "template_version": template.version,
                 "created_at": datetime.now(UTC).isoformat(),
                 "files": file_records,
                 "validation": validation,
