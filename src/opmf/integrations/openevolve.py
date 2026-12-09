@@ -12,7 +12,7 @@ import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 from uuid import uuid4
 
 from opmf.sandbox import DockerSandboxRunner, SandboxConfig, SandboxResult
@@ -51,7 +51,7 @@ class OpenEvolveSandboxEvaluator:
     and compatible with the configured container image.
     """
 
-    _IGNORED_NAMES = {
+    _IGNORED_NAMES: ClassVar[set[str]] = {
         ".git",
         ".venv",
         "venv",
@@ -305,8 +305,7 @@ class OpenEvolveClient:
             raise ValueError("OpenEvolve config is missing evaluator settings")
 
         sandbox_timeout = float(self.runner.config.timeout_seconds)
-        if evaluator_config.timeout < sandbox_timeout + 5:
-            evaluator_config.timeout = sandbox_timeout + 5
+        evaluator_config.timeout = max(evaluator_config.timeout, sandbox_timeout + 5)
 
         evaluator = OpenEvolveSandboxEvaluator(
             evaluation_bundle=bundle_path,
