@@ -130,6 +130,13 @@ class OpenEvolveSandboxEvaluator:
                 raise OpenEvolveIntegrationError("OPMF OpenEvolve evaluation worker is missing")
             shutil.copyfile(worker_source, workspace / "opmf_eval_worker.py")
 
+            # TemporaryDirectory defaults to mode 0700. Some Docker daemons
+            # run rootless or map container UIDs, so the read-only bind mount
+            # may otherwise be unreadable. This workspace contains only the
+            # candidate, worker, and the trusted bundle (environment files
+            # are excluded) and is deleted as soon as evaluation completes.
+            workspace.chmod(0o755)
+
             command = (
                 "python",
                 "-I",
