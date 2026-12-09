@@ -66,6 +66,8 @@ class DockerSandboxRunner:
         workspace_path = Path(workspace).expanduser().resolve(strict=True)
         if not workspace_path.is_dir():
             raise ValueError("workspace must be an existing directory")
+        if workspace_path == Path(workspace_path.anchor):
+            raise ValueError("workspace cannot be a filesystem root")
         if "," in str(workspace_path):
             raise ValueError("workspace path cannot contain commas")
 
