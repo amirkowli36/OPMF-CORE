@@ -74,6 +74,13 @@ def test_planner_rejects_requests_matching_multiple_product_profiles() -> None:
         ProductIntentPlanner().plan("یک ربات برای اینستاگرام و تلگرام بساز")
 
 
+def test_planner_rejects_unsupported_instagram_comment_to_dm() -> None:
+    with pytest.raises(ProductIntentError, match="comment-triggered private replies"):
+        ProductIntentPlanner().plan(
+            "یک ربات اینستاگرامی با قابلیت کامنت به دایرکت بساز"
+        )
+
+
 def test_composer_rejects_capabilities_not_in_profile() -> None:
     with pytest.raises(CapabilityCompositionError, match="not available"):
         CapabilityComposer().compose(

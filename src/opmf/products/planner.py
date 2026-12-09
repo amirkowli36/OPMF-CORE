@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import unicodedata
 from dataclasses import dataclass
+from typing import ClassVar
 from uuid import uuid4
 
 from opmf.products.capabilities import (
@@ -42,14 +43,11 @@ class ProductIntentPlanner:
     deterministic composer remain the authority for what OPMF can build.
     """
 
-    _INTENTS = {
+    _INTENTS: ClassVar[dict[str, tuple[str, ...]]] = {
         "instagram.dm_support": (
             "instagram",
             "اینستاگرام",
             "اینستاگرامی",
-            "کامنت به دایرکت",
-            "comment-to-dm",
-            "comment to dm",
             "instagram dm",
             "instagram bot",
         ),
@@ -60,7 +58,15 @@ class ProductIntentPlanner:
             "telegram bot",
         ),
     }
-    _DEFAULT_PROJECT_NAMES = {
+    _UNSUPPORTED_INSTAGRAM_FEATURES: ClassVar[tuple[str, ...]] = (
+        "کامنت به دایرکت",
+        "ارسال دایرکت با کامنت",
+        "پاسخ خصوصی به کامنت",
+        "comment-to-dm",
+        "comment to dm",
+        "private reply to comment",
+    )
+    _DEFAULT_PROJECT_NAMES: ClassVar[dict[str, str]] = {
         "instagram.dm_support": "instagram_automation_bot",
         "telegram.ai_support": "telegram_ai_support_bot",
     }
@@ -112,6 +118,15 @@ class ProductIntentPlanner:
     ) -> ProductPlan:
         """Produce a validated ProductSpec and its complete capability blueprint."""
         product_type = self.identify(request_text)
+        normalized_request = self._normalize(request_text)
+        if product_type == "instagram.dm_support" and any(
+            self._normalize(alias) in normalized_request
+            for alias in self._UNSUPPORTED_INSTAGRAM_FEATURES
+        ):
+            raise ProductIntentError(
+                "Instagram comment-triggered private replies are not implemented "
+                "in the current registered template"
+            )
         capability_plan = self.composer.compose(
             product_type,
             requested=requested_capabilities,

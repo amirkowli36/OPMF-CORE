@@ -72,7 +72,7 @@ def create_customer_product_request_handler(
         if job.idempotency_key != expected_key:
             raise ValueError("customer request job has an invalid idempotency key")
         if not isinstance(request_text, str):
-            raise ValueError("request_text must be a string")
+            raise TypeError("request_text must be a string")
 
         return factory.build_from_request(
             request_text,
