@@ -44,4 +44,4 @@ else:
     print(result.stdout)
 ~~~
 
-The workspace must exist and contain the candidate files. The container sees it read-only.
+The workspace must exist and contain only candidate files; filesystem roots are rejected. Never place secrets, credentials, SSH keys, cloud configuration, or unrelated personal files in the workspace. The container sees the mounted directory read-only.
