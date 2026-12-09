@@ -1,5 +1,7 @@
 """Validated, secret-free specifications for customer product builds."""
+
 from __future__ import annotations
+
 import hashlib
 import json
 import re
@@ -8,9 +10,14 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-_NAME = re.compile(r"^[a-z][a-z0-9_]{2,47}$")
+_PROJECT_NAME = re.compile(r"^[a-z][a-z0-9_]{2,47}$")
+_PRODUCT_TYPE = "telegram.ai_support"
+
+
 @dataclass(frozen=True, slots=True)
 class ProductSpec:
+    """A customer product request containing metadata only."""
+
     request_id: str
     product_type: str
     project_name: str
@@ -18,31 +25,69 @@ class ProductSpec:
     description: str
 
     def __post_init__(self) -> None:
+        if not isinstance(self.request_id, str):
+            raise TypeError("request_id must be a UUID string")
         try:
-            if str(UUID(self.request_id)) != self.request_id:
-                raise ValueError("request_id must be a canonical UUID")
+            canonical_id = str(UUID(self.request_id))
         except (ValueError, TypeError, AttributeError) as exc:
             raise ValueError("request_id must be a canonical UUID") from exc
-        if self.product_type != "telegram.ai_support":
-            raise ValueError("unsupported product_type")
-        if not isinstance(self.project_name, str) or not _NAME.fullmatch(self.project_name):
-            raise ValueError("project_name must be a safe lowercase project slug")
-        if not isinstance(self.display_name, str) or not 1 <= len(self.display_name.strip()) <= 80:
-            raise ValueError("display_name must be 1-80 characters")
-        if not isinstance(self.description, str) or len(self.description) > 2000:
-            raise ValueError("description must be at most 2000 characters")
+        if canonical_id != self.request_id:
+            raise ValueError("request_id must use canonical UUID formatting")
+
+        if self.product_type != _PRODUCT_TYPE:
+            raise ValueError(f"unsupported product_type: {self.product_type!r}")
+        if (
+            not isinstance(self.project_name, str)
+            or not _PROJECT_NAME.fullmatch(self.project_name)
+        ):
+            raise ValueError(
+                "project_name must be 3-48 lowercase ASCII letters, digits, or underscores"
+            )
+        if (
+            not isinstance(self.display_name, str)
+            or not self.display_name.strip()
+            or len(self.display_name) > 80
+            or any(ord(char) < 32 or ord(char) == 127 for char in self.display_name)
+        ):
+            raise ValueError("display_name must contain 1-80 printable characters")
+        if (
+            not isinstance(self.description, str)
+            or len(self.description) > 2_000
+            or any(ord(char) < 32 and char not in "\n\t" for char in self.description)
+        ):
+            raise ValueError("description must be at most 2000 printable characters")
 
     @classmethod
-    def from_mapping(cls, value: Mapping[str, Any]) -> "ProductSpec":
-        allowed = {"request_id", "product_type", "project_name", "display_name", "description"}
+    def from_mapping(cls, value: Mapping[str, Any]) -> ProductSpec:
+        """Create a spec from an exact, allowlisted JSON object."""
+        allowed = {
+            "request_id",
+            "product_type",
+            "project_name",
+            "display_name",
+            "description",
+        }
         if not isinstance(value, Mapping) or set(value) != allowed:
-            raise ValueError("product request must contain exactly the approved metadata fields")
+            raise ValueError(
+                "product request must contain exactly the approved metadata fields"
+            )
         return cls(**dict(value))
 
     def to_dict(self) -> dict[str, str]:
-        return {key: getattr(self, key) for key in ("request_id", "product_type", "project_name", "display_name", "description")}
+        return {
+            "request_id": self.request_id,
+            "product_type": self.product_type,
+            "project_name": self.project_name,
+            "display_name": self.display_name,
+            "description": self.description,
+        }
 
     @property
     def fingerprint(self) -> str:
-        data = json.dumps(self.to_dict(), sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
-        return hashlib.sha256(data).hexdigest()
+        encoded = json.dumps(
+            self.to_dict(),
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        return hashlib.sha256(encoded).hexdigest()

@@ -1,48 +1,110 @@
 from __future__ import annotations
+
 import hashlib
 import json
 import zipfile
 from pathlib import Path
-import pytest
-from opmf.products import ProductBuildFactory, ProductRecoveryRequiredError, ProductRequestConflictError, ProductSpec
 
-class Validator:
-    def __init__(self): self.calls = 0
-    def validate(self, workspace: Path):
+import pytest
+
+from opmf.products import (
+    ProductBuildFactory,
+    ProductRecoveryRequiredError,
+    ProductRequestConflictError,
+    ProductSpec,
+)
+
+
+class PassingValidator:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def validate(self, workspace: Path) -> dict[str, object]:
         self.calls += 1
         assert (workspace / "bot.py").is_file()
         assert (workspace / "tests" / "test_bot.py").is_file()
-        return {"status":"passed","engine":"fake"}
+        return {
+            "status": "passed",
+            "engine": "test-double",
+            "tests": 7,
+        }
 
-def spec(**changes):
-    values = {"request_id":"7e47e8f4-c486-42c6-9eb3-3cd1e7a65a91","product_type":"telegram.ai_support","project_name":"store_support_bot","display_name":"Store Support","description":"Customer support"}
-    values.update(changes)
+
+def make_spec(**updates: str) -> ProductSpec:
+    values = {
+        "request_id": "7e47e8f4-c486-42c6-9eb3-3cd1e7a65a91",
+        "product_type": "telegram.ai_support",
+        "project_name": "store_support_bot",
+        "display_name": "Store Support",
+        "description": "Customer support assistant.",
+    }
+    values.update(updates)
     return ProductSpec(**values)
 
-def test_product_zip_hash_and_repeat(tmp_path):
-    validator = Validator()
-    factory = ProductBuildFactory(tmp_path, validator=validator)
-    first, second = factory.build(spec()), factory.build(spec())
-    assert first.reused_existing is False and second.reused_existing is True
+
+def test_product_spec_rejects_secrets_and_unsafe_names() -> None:
+    with pytest.raises(ValueError, match="exactly"):
+        ProductSpec.from_mapping(
+            {
+                **make_spec().to_dict(),
+                "LLM_API_KEY": "not-allowed",
+            }
+        )
+    with pytest.raises(ValueError, match="project_name"):
+        make_spec(project_name="../outside")
+
+
+def test_factory_builds_checksummed_release_and_reuses_it(
+    tmp_path: Path,
+) -> None:
+    validator = PassingValidator()
+    factory = ProductBuildFactory(tmp_path / "releases", validator=validator)
+    spec = make_spec()
+
+    first = factory.build(spec)
+    second = factory.build(spec)
+
+    assert first.reused_existing is False
+    assert second.reused_existing is True
     assert validator.calls == 1
-    assert hashlib.sha256(Path(first.archive_path).read_bytes()).hexdigest() == first.archive_sha256
-    with zipfile.ZipFile(first.archive_path) as z:
-        assert z.testzip() is None
-        assert "store_support_bot/bot.py" in z.namelist()
-    manifest = json.loads((Path(first.project_directory) / "opmf-product.json").read_text())
-    assert manifest["request_sha256"] == spec().fingerprint
+    assert hashlib.sha256(Path(first.archive_path).read_bytes()).hexdigest() == (
+        first.archive_sha256
+    )
+    with zipfile.ZipFile(first.archive_path) as archive:
+        assert archive.testzip() is None
+        assert "store_support_bot/bot.py" in archive.namelist()
+        assert "store_support_bot/.env.example" in archive.namelist()
+    manifest = json.loads(
+        (Path(first.project_directory) / "opmf-product.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert manifest["request_sha256"] == spec.fingerprint
 
-def test_secret_fields_and_traversal_rejected():
-    with pytest.raises(ValueError): ProductSpec.from_mapping({**spec().to_dict(), "LLM_API_KEY":"secret"})
-    with pytest.raises(ValueError): spec(project_name="../outside")
 
-def test_request_conflict(tmp_path):
-    factory = ProductBuildFactory(tmp_path, validator=Validator())
-    factory.build(spec())
-    with pytest.raises(ProductRequestConflictError): factory.build(spec(display_name="Other"))
+def test_same_request_id_with_different_metadata_is_rejected(
+    tmp_path: Path,
+) -> None:
+    factory = ProductBuildFactory(tmp_path, validator=PassingValidator())
+    factory.build(make_spec())
+    with pytest.raises(ProductRequestConflictError):
+        factory.build(make_spec(display_name="Another business"))
 
-def test_malformed_report_fails_closed(tmp_path):
-    factory = ProductBuildFactory(tmp_path, validator=Validator())
-    result = factory.build(spec())
-    (Path(result.archive_path).parent / "release-report.json").write_text("[]")
-    with pytest.raises(ProductRecoveryRequiredError): factory.build(spec())
+
+def test_incomplete_release_requires_inspection(tmp_path: Path) -> None:
+    spec = make_spec()
+    (tmp_path / spec.request_id).mkdir()
+    factory = ProductBuildFactory(tmp_path, validator=PassingValidator())
+
+    with pytest.raises(ProductRecoveryRequiredError):
+        factory.build(spec)
+
+
+def test_corrupt_release_report_requires_inspection(tmp_path: Path) -> None:
+    factory = ProductBuildFactory(tmp_path, validator=PassingValidator())
+    result = factory.build(make_spec())
+    report_path = Path(result.archive_path).parent / "release-report.json"
+    report_path.write_text("[]", encoding="utf-8")
+
+    with pytest.raises(ProductRecoveryRequiredError):
+        factory.build(make_spec())
