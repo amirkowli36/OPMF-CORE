@@ -137,4 +137,6 @@ jobs:
       - name: Pull customer product validation image
         run: docker pull python:3.12-slim
       - name: Validate generated package and build customer image
+        env:
+          OPMF_RUN_DOCKER_PRODUCT_TESTS: "1"
         run: python -m pytest -q tests/test_products_docker_integration.py

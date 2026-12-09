@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -9,7 +10,11 @@ import pytest
 
 from opmf.products import DockerProductValidator, ProductBuildFactory, ProductSpec
 
-pytestmark = pytest.mark.skipif(shutil.which("docker") is None, reason="Docker CLI missing")
+pytestmark = pytest.mark.skipif(
+    shutil.which("docker") is None
+    or os.environ.get("OPMF_RUN_DOCKER_PRODUCT_TESTS") != "1",
+    reason="run only in the dedicated Docker product integration job",
+)
 
 
 def test_generated_package_passes_sandbox_and_builds_docker_image(tmp_path: Path) -> None:
