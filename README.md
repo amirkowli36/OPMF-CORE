@@ -332,7 +332,7 @@ See [sandbox security notes](docs/architecture/sandbox.md).
 Python 3.11 or newer.
 
 ~~~bash
-python -m pip install -e ".[dev,runtime,postgres]"
+python -m pip install -e ".[dev,runtime,postgres,openevolve]"
 python -m pytest -q
 python -m ruff check .
 ~~~
