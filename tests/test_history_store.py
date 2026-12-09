@@ -37,6 +37,8 @@ def test_jsonl_store_appends_and_reads_complete_run_documents(tmp_path) -> None:
     assert len(documents) == 1
     assert documents[0]["schema_version"] == 1
     assert documents[0]["evaluation_count"] == result.evaluation_count
+    assert documents[0]["configuration"]["seed"] == 4
+    assert documents[0]["evaluator_name"].endswith("SimpleObjective")
     assert documents[0]["best_candidate"]["parameters"]["x"] == (
         result.best_candidate.parameters["x"]
     )
@@ -60,6 +62,18 @@ def test_jsonl_store_reports_corrupt_history_line(tmp_path) -> None:
     path.write_text('{"schema_version": 1}\nnot-json\n', encoding="utf-8")
 
     with pytest.raises(ValueError, match="line 2"):
+        JsonlHistoryStore(path).load_all()
+
+
+def test_jsonl_store_rejects_malformed_run_documents(tmp_path) -> None:
+    path = tmp_path / "history.jsonl"
+    path.write_text(
+        '{"schema_version": 1, "run_id": "bad", "history": [], '
+        '"evaluation_count": 1}\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Invalid run document"):
         JsonlHistoryStore(path).load_all()
 
 
