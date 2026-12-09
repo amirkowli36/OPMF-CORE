@@ -310,7 +310,7 @@ class SendApiTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             client = InstagramMessagingClient(make_config(Path(directory) / "db.sqlite3"))
-            with patch("bot.urlopen", fake_urlopen):
+            with patch("bot.urllib.request.urlopen", fake_urlopen):
                 result = client.send_text("17849999999999999", "Hello")
 
         self.assertEqual(result, "out-mid")
