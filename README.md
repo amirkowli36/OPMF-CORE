@@ -6,7 +6,7 @@ OPMF is an independent, modular framework for controlled experimentation with sy
 
 ## Current status
 
-**Milestone 11: registered customer Telegram and Instagram product templates.** OPMF now exposes the pinned OpenEvolve engine through a fixed-configuration Agno Toolkit, persists completed code-evolution summaries in a dedicated PostgreSQL table, and records start/result audit events. The agent can start a configured run and inspect its stored result, but cannot change paths, model configuration, Docker settings, or iteration budget.
+**Milestone 12: natural-language product intent planning and capability composition.** OPMF now exposes the pinned OpenEvolve engine through a fixed-configuration Agno Toolkit, persists completed code-evolution summaries in a dedicated PostgreSQL table, and records start/result audit events. The agent can start a configured run and inspect its stored result, but cannot change paths, model configuration, Docker settings, or iteration budget.
 
 The worker stage adds PostgreSQL-backed idempotent jobs, atomic lease claims, heartbeat renewal, bounded retries, expiry recovery, and allowlisted AgentOS job submission/status tools. Host-configured ARSI/OpenEvolve handlers and the customer.generate product handler are registered. The delivery model is at-least-once, so handlers must be idempotent.
 
@@ -449,3 +449,50 @@ python -m ruff check .
 ~~~
 
 See [the architecture outline](docs/architecture/overview.md) and [reference-project register](research/reference-projects.md).
+
+
+## Natural-language product planning and capability composition
+
+The product factory now accepts a natural-language request for a product profile that
+is already registered in OPMF. The first planner recognizes Persian and English
+Instagram and Telegram bot requests, resolves each request to a host-owned profile,
+and composes the profile's default capabilities in dependency order.
+
+~~~python
+from opmf.products import ProductBuildFactory, DockerProductValidator
+
+factory = ProductBuildFactory(
+    "./releases",
+    validator=DockerProductValidator(),
+)
+
+result = factory.build_from_request(
+    "یک ربات اینستاگرامی برای مدیریت دایرکت‌ها بساز",
+)
+print(result.product_type)
+print(result.capabilities)
+print(result.archive_path)
+~~~
+
+Every generated package contains `opmf-capabilities.json`, a machine-readable
+record of its selected profile and composed capabilities. The
+`opmf-product.json` and release report also record the blueprint and its
+fingerprint. The factory revalidates a supplied plan against the host registry
+and rejects request-ID reuse for a different product or capability blueprint.
+The durable worker exposes the same route through the
+`customer.request` job handler; its payload is limited to a stable request ID
+and natural-language request text.
+
+This is a controlled first version, not an unrestricted autonomous builder.
+Intent recognition is currently deterministic and only supports registered
+Instagram and Telegram bot profiles. Unknown or ambiguous requests are rejected
+rather than mapped to an unrelated template. The Instagram v1 profile currently
+describes the existing inbound-DM support template; comment-triggered private
+replies and other not-yet-implemented features are not advertised as included.
+
+The next planned stage is a resource-discovery and integration pipeline for
+GitHub repositories, official API documentation, libraries, design assets, and
+models. External material must be staged, attributed, license/security checked,
+dependency-pinned, and evaluated in an isolated environment before a capability
+can be registered. Search results or model-generated code must never be copied
+directly into the production core or merged into `main` without verification.
