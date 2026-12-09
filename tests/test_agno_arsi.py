@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import importlib.util
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-agno = pytest.importorskip("agno")
-
 from opmf.integrations.agno_arsi import create_arsi_toolkit
+
+pytestmark = pytest.mark.skipif(
+    importlib.util.find_spec("agno") is None,
+    reason="Agno runtime extra is not installed",
+)
 
 
 class FakeArsiClient:
@@ -80,13 +85,15 @@ def test_arsi_toolkit_rejects_unbounded_timeouts(
         create_arsi_toolkit(FakeArsiClient(), **kwargs)  # type: ignore[arg-type]
 
 
-def test_arsi_toolkit_is_an_agentos_compatible_toolkit() -> None:
+def test_arsi_toolkit_is_an_agentos_compatible_toolkit(
+    tmp_path: Path,
+) -> None:
     from agno.agent import Agent
     from agno.db.sqlite import SqliteDb
     from agno.os import AgentOS
 
     toolkit = create_arsi_toolkit(FakeArsiClient())  # type: ignore[arg-type]
-    database = SqliteDb(db_file=":memory:")
+    database = SqliteDb(db_file=str(tmp_path / "agentos.db"))
     agent = Agent(name="OPMF ARSI bridge test", tools=[toolkit], db=database)
     runtime = AgentOS(agents=[agent], db=database, scheduler=False, mcp=False)
 
