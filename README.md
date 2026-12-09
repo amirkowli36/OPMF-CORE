@@ -6,25 +6,26 @@ OPMF is an independent, modular framework for controlled experimentation with sy
 
 ## Current status
 
-**Milestone 1: initial numeric evolution core.** The first usable engine performs bounded numeric search with seeded Gaussian mutation, elitist selection, evaluator contracts, evaluation limits, and append-only JSONL run history.
+**Milestone 2: initial numeric evolution core and Docker sandbox adapter.** The evolution engine performs bounded numeric search with seeded Gaussian mutation, elitist selection, evaluator contracts, evaluation limits, and append-only JSONL run history. The sandbox package adds an explicit Docker-backed command runner with no network, read-only mounts, and resource limits.
 
-This is a foundation, not yet an autonomous coding agent. Prompt optimization, model-driven candidate generation, sandboxed execution, and production change management remain future integrations.
+The sandbox is not yet connected to the evolution engine. This is a foundation, not yet an autonomous coding agent.
 
 ## Safety-first design
 
-- Candidates are numeric data, not executable source code.
-- Candidate-supplied Python, shell commands, and generated source are never executed by the engine.
-- Evaluators are trusted application components. Untrusted evaluation code must be isolated before integration.
-- Every run has configurable bounds and an evaluation budget.
+- Candidates in the evolution engine are numeric data, not executable source code.
+- Candidate-supplied code is never executed by the evolution engine.
+- The Docker sandbox never falls back to host execution.
+- The sandbox is defense-in-depth, not a guarantee against container escapes.
+- Untrusted evaluation workloads must not be run on a developer's personal machine or a shared production host.
+- Every evolution run has configurable bounds and an evaluation budget.
 - Failed evaluations are recorded and excluded from selection.
-- The engine returns results; it never edits or deploys production files.
-- Changes to trusted components require tests, review, and explicit human approval.
+- Production changes require tests, review, explicit human approval, and rollback.
 
 ## Quick start
 
 Create a trusted evaluator for the objective you want to optimize:
 
-```python
+~~~python
 from opmf.core import EvaluationResult
 from opmf.evolution import EvolutionConfig, EvolutionEngine
 from opmf.memory import JsonlHistoryStore
@@ -53,32 +54,45 @@ result = EvolutionEngine(config).run(
 print(result.best_candidate.parameters)
 print(result.best_evaluation.score)
 JsonlHistoryStore("data/experiments.jsonl").save(result)
-```
+~~~
 
-The example minimizes (x^2 + y^2). Replace the evaluator with a trusted objective for your own numeric task.
+## Sandbox example
+
+The Docker image must already be present locally. The runner does not pull images during execution.
+
+~~~python
+from opmf.sandbox import DockerSandboxRunner
+
+result = DockerSandboxRunner().run(
+    ["python", "-I", "candidate.py"],
+    workspace="./candidate-workspace",
+)
+print(result.return_code, result.stdout, result.stderr)
+~~~
+
+See [sandbox security notes](docs/architecture/sandbox.md).
 
 ## Repository layout
 
-- `src/opmf/core`: immutable candidate, evaluation, and run models
-- `src/opmf/evolution`: configuration, mutation, selection, and engine
-- `src/opmf/evaluation`: evaluator protocol
-- `src/opmf/memory`: append-only JSONL experiment history
-- `src/opmf/sandbox`: reserved for isolated evaluation execution
-- `src/opmf/agents`: reserved for agent integrations
-- `src/opmf/integrations`: external adapters
-- `tests`: automated regression tests
-- `benchmarks`: reproducible evaluation tasks
-- `docs`: architecture and development notes
-- `research`: reference-project and license audits
+- src/opmf/core: immutable candidate, evaluation, and run models
+- src/opmf/evolution: configuration, mutation, selection, and engine
+- src/opmf/evaluation: evaluator protocol
+- src/opmf/memory: append-only JSONL experiment history
+- src/opmf/sandbox: Docker-backed isolated command runner
+- src/opmf/agents: reserved for agent integrations
+- src/opmf/integrations: external adapters
+- tests: automated regression tests
+- docs: architecture and development notes
+- research: reference-project and license audits
 
 ## Development
 
 Python 3.11 or newer.
 
-```bash
+~~~bash
 python -m pip install -e ".[dev]"
 python -m pytest -q
 python -m ruff check .
-```
+~~~
 
 See [the architecture outline](docs/architecture/overview.md) and [reference-project register](research/reference-projects.md).
