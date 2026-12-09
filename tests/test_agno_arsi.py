@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from opmf.integrations.agno_arsi import create_arsi_toolkit
+from opmf.memory.audit import AuditEvent
 
 pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("agno") is None,
@@ -36,6 +37,15 @@ class FakeArsiClient:
         return SimpleNamespace(
             payload={"id": experiment_id, "status": "succeeded"}
         )
+
+
+class FakeAuditStore:
+    def __init__(self) -> None:
+        self.events: list[AuditEvent] = []
+
+    def record(self, event: AuditEvent) -> str:
+        self.events.append(event)
+        return event.event_id
 
 
 def test_arsi_toolkit_registers_only_bounded_operations() -> None:
@@ -70,6 +80,47 @@ def test_arsi_toolkit_registers_only_bounded_operations() -> None:
     ]
 
 
+def test_arsi_toolkit_audits_operation_start_and_completion() -> None:
+    client = FakeArsiClient()
+    audit = FakeAuditStore()
+    toolkit = create_arsi_toolkit(
+        client,  # type: ignore[arg-type]
+        audit_store=audit,  # type: ignore[arg-type]
+        actor_id="ci-agent",
+    )
+
+    toolkit.doctor_recipe()
+    toolkit.run_experiment("audited-run")
+    toolkit.show_experiment("audited-run")
+
+    assert [event.operation for event in audit.events] == [
+        "doctor", "doctor", "run", "run", "show", "show"
+    ]
+    assert [event.status for event in audit.events] == [
+        "started", "succeeded", "started", "succeeded", "started", "succeeded"
+    ]
+    assert all(event.actor == "ci-agent" for event in audit.events)
+    assert audit.events[2].experiment_id == "audited-run"
+    assert audit.events[3].metadata == {"result_status": "succeeded"}
+
+
+def test_audit_start_failure_prevents_arsi_execution() -> None:
+    client = FakeArsiClient()
+
+    class BrokenAuditStore:
+        def record(self, event: AuditEvent) -> str:
+            raise OSError("audit database unavailable")
+
+    toolkit = create_arsi_toolkit(
+        client,  # type: ignore[arg-type]
+        audit_store=BrokenAuditStore(),  # type: ignore[arg-type]
+    )
+    with pytest.raises(OSError, match="audit database unavailable"):
+        toolkit.run_experiment("must-not-run")
+
+    assert client.calls == []
+
+
 @pytest.mark.parametrize(
     ("kwargs", "error"),
     [
@@ -77,9 +128,10 @@ def test_arsi_toolkit_registers_only_bounded_operations() -> None:
         ({"max_run_seconds": 86_401}, ValueError),
         ({"doctor_timeout_seconds": True}, TypeError),
         ({"show_timeout_seconds": 0}, ValueError),
+        ({"actor_id": ""}, ValueError),
     ],
 )
-def test_arsi_toolkit_rejects_unbounded_timeouts(
+def test_arsi_toolkit_rejects_unbounded_configuration(
     kwargs: dict[str, object], error: type[Exception]
 ) -> None:
     with pytest.raises(error):
