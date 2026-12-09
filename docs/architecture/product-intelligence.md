@@ -143,3 +143,32 @@ integration is still a separate gated stage: candidate staging, immutable source
 pinning, license and dependency review, SBOM/security checks, no-network sandbox
 evaluation, ARSI/OpenEvolve-assisted adaptation, and creation of a reviewable PR.
 Search results must never be copied directly into the production core.
+
+
+## One-tool entry point for an Agno agent
+
+The host can expose a single `request_product` tool instead of asking the agent to
+construct a job type, payload, and idempotency key:
+
+~~~python
+from agno.agent import Agent
+from opmf.integrations.agno_jobs import create_product_request_toolkit
+
+product_requests = create_product_request_toolkit(jobs)
+agent = Agent(
+    name="OPMF product builder",
+    tools=[product_requests],
+    instructions=(
+        "Use request_product for every user request to create a product. "
+        "Inspect the returned job with show_job; do not claim completion "
+        "until the worker reports success."
+    ),
+)
+~~~
+
+The toolkit queues `customer.autonomous_request` with a generated stable UUID.
+The worker must register `create_autonomous_customer_request_handler(factory,
+discovery)` for that job type. Once completed, the job result reports whether
+OPMF built a registered product profile or routed an unknown product type into
+resource discovery. The toolkit limits request text to 400 printable characters
+so an unknown request is guaranteed to fit the first discovery-query contract.

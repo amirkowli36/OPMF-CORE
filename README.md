@@ -597,3 +597,28 @@ Automatic integration remains gated on source staging, immutable revision pinnin
 license/dependency/security review, SBOM generation, no-network sandbox testing,
 ARSI/OpenEvolve evaluation, and a reviewable Git pull request. See
 [Product intelligence](docs/architecture/product-intelligence.md).
+
+
+### Expose the single request tool to an Agno agent
+
+~~~python
+from agno.agent import Agent
+from opmf.integrations.agno_jobs import create_product_request_toolkit
+
+product_requests = create_product_request_toolkit(jobs)
+agent = Agent(
+    name="OPMF product builder",
+    tools=[product_requests],
+    instructions=(
+        "For every user request to create a product, call request_product. "
+        "Inspect the returned job using show_job and do not claim completion "
+        "until its result is successful."
+    ),
+)
+~~~
+
+The toolkit creates the request UUID and idempotency key automatically. The host
+worker registers `create_autonomous_customer_request_handler(factory, discovery)`
+for `customer.autonomous_request`; the worker then builds a known product or
+searches resources for an unknown product. The one-tool intake accepts 1-400
+printable characters and never accepts secrets, custom endpoints, or dependencies.
