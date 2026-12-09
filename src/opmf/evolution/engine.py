@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 from collections.abc import Mapping
+from types import MappingProxyType
 from uuid import uuid4
 
 from opmf.core.models import (
@@ -50,6 +51,24 @@ class EvolutionEngine:
         rng = random.Random(self.config.seed)
         history: list[EvaluationRecord] = []
         population: list[EvaluationRecord] = []
+        evaluator_name = (
+            f"{type(evaluator).__module__}.{type(evaluator).__qualname__}"
+        )
+        configuration = MappingProxyType(
+            {
+                "bounds": tuple(
+                    (name, lower, upper)
+                    for name, (lower, upper) in self.config.bounds.items()
+                ),
+                "population_size": self.config.population_size,
+                "generations": self.config.generations,
+                "mutation_rate": self.config.mutation_rate,
+                "mutation_sigma": self.config.mutation_sigma,
+                "seed": self.config.seed,
+                "maximize": self.config.maximize,
+                "max_evaluations": self.config.max_evaluations,
+            }
+        )
 
         def evaluate(candidate: Candidate) -> EvaluationRecord:
             try:
@@ -86,6 +105,8 @@ class EvolutionEngine:
                 history=tuple(history),
                 generations_completed=0,
                 stop_reason="initial_evaluation_failed",
+                configuration=configuration,
+                evaluator_name=evaluator_name,
             )
 
         generations_completed = 0
@@ -122,7 +143,12 @@ class EvolutionEngine:
                     rng=rng,
                     config=self.config,
                 )
-                self._validate_candidate(child, expected_generation=generation)
+                self._validate_candidate(
+                    child,
+                    expected_generation=generation,
+                    expected_candidate_id=candidate_id,
+                    expected_parent_id=parent_record.candidate.candidate_id,
+                )
 
                 child_record = evaluate(child)
                 if child_record.evaluation.passed:
@@ -149,6 +175,8 @@ class EvolutionEngine:
             history=tuple(history),
             generations_completed=generations_completed,
             stop_reason=stop_reason,
+            configuration=configuration,
+            evaluator_name=evaluator_name,
         )
 
     def _validate_initial_parameters(
@@ -162,7 +190,7 @@ class EvolutionEngine:
         actual = set(parameters)
         if actual != expected:
             missing = sorted(expected - actual)
-            extra = sorted(actual - expected)
+            extra = sorted(repr(key) for key in actual - expected)
             raise ValueError(
                 f"initial parameter names must match bounds; missing={missing}, "
                 f"extra={extra}"
@@ -184,9 +212,15 @@ class EvolutionEngine:
         candidate: Candidate,
         *,
         expected_generation: int,
+        expected_candidate_id: str,
+        expected_parent_id: str,
     ) -> None:
         if not isinstance(candidate, Candidate):
             raise TypeError("mutation operator must return a Candidate")
+        if candidate.candidate_id != expected_candidate_id:
+            raise ValueError("mutation operator returned an unexpected candidate ID")
+        if candidate.parent_id != expected_parent_id:
+            raise ValueError("mutation operator returned an incorrect parent ID")
         if candidate.generation != expected_generation:
             raise ValueError("mutation operator returned an unexpected generation")
         if set(candidate.parameters) != set(self.config.bounds):
