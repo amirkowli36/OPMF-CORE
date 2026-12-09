@@ -10,8 +10,9 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
+from opmf.products.registry import get_product_template
+
 _PROJECT_NAME = re.compile(r"^[a-z][a-z0-9_]{2,47}$")
-_PRODUCT_TYPE = "telegram.ai_support"
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,8 +35,14 @@ class ProductSpec:
         if canonical_id != self.request_id:
             raise ValueError("request_id must use canonical UUID formatting")
 
-        if self.product_type != _PRODUCT_TYPE:
-            raise ValueError(f"unsupported product_type: {self.product_type!r}")
+        if not isinstance(self.product_type, str):
+            raise TypeError("product_type must be a string")
+        try:
+            get_product_template(self.product_type)
+        except KeyError as exc:
+            raise ValueError(
+                f"unsupported product_type: {self.product_type!r}"
+            ) from exc
         if (
             not isinstance(self.project_name, str)
             or not _PROJECT_NAME.fullmatch(self.project_name)
