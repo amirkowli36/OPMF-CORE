@@ -75,6 +75,8 @@ class EvaluationResult:
     def __post_init__(self) -> None:
         if not isinstance(self.passed, bool):
             raise TypeError("passed must be a boolean")
+        if self.reason is not None and not isinstance(self.reason, str):
+            raise TypeError("reason must be a string or None")
 
         if self.score is not None:
             if isinstance(self.score, bool) or not isinstance(self.score, (int, float)):
@@ -122,6 +124,8 @@ class RunResult:
     history: tuple[EvaluationRecord, ...]
     generations_completed: int
     stop_reason: str
+    configuration: Mapping[str, object] = field(default_factory=dict)
+    evaluator_name: str = "unspecified"
 
     def __post_init__(self) -> None:
         if not isinstance(self.run_id, str) or not self.run_id.strip():
@@ -138,7 +142,20 @@ class RunResult:
             raise ValueError("generations_completed cannot be negative")
         if not isinstance(self.stop_reason, str) or not self.stop_reason.strip():
             raise ValueError("stop_reason must be a non-empty string")
-        object.__setattr__(self, "history", tuple(self.history))
+        if not isinstance(self.configuration, Mapping):
+            raise TypeError("configuration must be a mapping")
+        if not isinstance(self.evaluator_name, str) or not self.evaluator_name.strip():
+            raise ValueError("evaluator_name must be a non-empty string")
+
+        history = tuple(self.history)
+        if any(not isinstance(record, EvaluationRecord) for record in history):
+            raise TypeError("history must contain EvaluationRecord objects")
+        object.__setattr__(self, "history", history)
+        object.__setattr__(
+            self,
+            "configuration",
+            MappingProxyType(dict(self.configuration)),
+        )
 
     @property
     def evaluation_count(self) -> int:
