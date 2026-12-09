@@ -70,7 +70,7 @@ def test_sandbox_evaluator_copies_bundle_and_returns_metrics(tmp_path: Path) -> 
     result = evaluator.evaluate(candidate)
 
     assert result == {"combined_score": 0.91, "runtime": 0.12}
-    command, workspace = runner.calls[0]
+    command, _workspace = runner.calls[0]
     assert command[0:2] == ("python", "-I")
     assert command[-2:] == ("--bundle-root", "/workspace/evaluation")
     assert runner.fixture_content == "fixture"
@@ -171,7 +171,7 @@ def test_openevolve_client_passes_bounded_config_and_persists_best_code(
     workspace.mkdir()
     (workspace / "initial.py").write_text("def solve(): return 1\n", encoding="utf-8")
     (workspace / "config.yaml").write_text("llm: {}\n", encoding="utf-8")
-    bundle, _ = make_bundle(workspace)
+    make_bundle(workspace)
 
     fake_config = SimpleNamespace(
         llm=SimpleNamespace(models=[object()]),
