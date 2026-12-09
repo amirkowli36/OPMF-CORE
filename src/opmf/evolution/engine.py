@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import random
 from uuid import uuid4
-from typing import Mapping
+from collections.abc import Mapping
 
 from opmf.core.models import (
     Candidate,
@@ -58,7 +58,7 @@ class EvolutionEngine:
                     raise TypeError(
                         "evaluator.evaluate() must return EvaluationResult"
                     )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - evaluator failures must be recorded
                 message = f"{type(exc).__name__}: {exc}"
                 result = EvaluationResult(
                     score=None,
