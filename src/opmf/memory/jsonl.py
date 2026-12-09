@@ -52,6 +52,8 @@ def run_result_to_dict(result: RunResult) -> dict[str, Any]:
         "generations_completed": result.generations_completed,
         "evaluation_count": result.evaluation_count,
         "stop_reason": result.stop_reason,
+        "evaluator_name": result.evaluator_name,
+        "configuration": dict(result.configuration),
         "best_candidate": _candidate_to_dict(result.best_candidate),
         "best_evaluation": _evaluation_to_dict(result.best_evaluation),
         "history": history,
@@ -107,6 +109,14 @@ class JsonlHistoryStore:
                     raise ValueError(
                         f"Unsupported history schema in {self.path} "
                         f"at line {line_number}"
+                    )
+                if (
+                    not isinstance(document.get("run_id"), str)
+                    or not isinstance(document.get("history"), list)
+                    or document.get("evaluation_count") != len(document["history"])
+                ):
+                    raise ValueError(
+                        f"Invalid run document in {self.path} at line {line_number}"
                     )
                 documents.append(document)
 
