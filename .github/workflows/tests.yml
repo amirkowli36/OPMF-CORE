@@ -30,3 +30,44 @@ jobs:
         run: python -m pytest -q
       - name: Check formatting and lint
         run: python -m ruff check .
+
+  arsi-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out OPMF
+        uses: actions/checkout@v7
+      - name: Check out ARSI source
+        uses: actions/checkout@v7
+        with:
+          repository: amirkowli36/arsi
+          ref: master
+          path: .ci/arsi
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: .ci/arsi/pnpm-lock.yaml
+      - name: Activate pinned pnpm
+        working-directory: .ci/arsi
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.22.0 --activate
+      - name: Install and build ARSI
+        working-directory: .ci/arsi
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install OPMF bridge and test dependencies
+        run: python -m pip install -e ".[dev,runtime]"
+      - name: Run a real credential-free ARSI experiment through OPMF
+        env:
+          OPMF_ARSI_COMMAND: '["node","${{ github.workspace }}/.ci/arsi/dist/src/entries/cli/main.js"]'
+          OPMF_ARSI_WORKSPACE: "${{ github.workspace }}/.ci/arsi/skills/arsi/assets/minimal"
+          OPMF_ARSI_RECIPE: "recipe.yaml"
+          OPMF_ARSI_PLUGIN_DIR: "extension"
+        run: python -m pytest -q tests/test_arsi_bridge_integration.py
