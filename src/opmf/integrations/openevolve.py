@@ -272,12 +272,17 @@ class OpenEvolveClient:
         output_path = (parent_path / selected_run_id).resolve()
         if not output_path.is_relative_to(self.workspace):
             raise ValueError("output directory must remain inside workspace")
-        if output_path.exists() or output_path.is_symlink():
+        if output_path_unresolved.is_symlink():
+            raise ValueError("output directory cannot be a symlink")
+        output_path = output_path_unresolved.resolve()
+        if not output_path.is_relative_to(self.workspace):
+            raise ValueError("output directory must remain inside workspace")
+        if output_path.exists():
             raise FileExistsError(f"OpenEvolve run output already exists: {output_path}")
-        if initial_path.is_relative_to(output_path) or bundle_path.is_relative_to(output_path):
-            raise ValueError("output directory cannot contain input files")
-        if output_path.is_relative_to(bundle_path) or output_path.is_relative_to(initial_path.parent):
-            raise ValueError("output directory cannot overlap the initial program or evaluation bundle")
+        if initial_path.is_relative_to(output_path) or output_path == initial_path.parent:
+            raise ValueError("output directory cannot contain or replace the initial program")
+        if output_path.is_relative_to(bundle_path) or bundle_path.is_relative_to(output_path):
+            raise ValueError("output directory cannot overlap the evaluation bundle")
 
         try:
             api = importlib.import_module("openevolve.api")
