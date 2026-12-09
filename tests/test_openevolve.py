@@ -180,9 +180,9 @@ def test_openevolve_client_passes_bounded_config_and_persists_best_code(
 
     def fake_run_evolution(**kwargs: Any) -> Any:
         captured.update(kwargs)
-        metrics = kwargs["evaluator"].evaluate(
-            str(workspace / "candidate_from_engine.py")
-        )
+        generated_candidate = Path(kwargs["output_dir"]) / "candidate_from_engine.py"
+        generated_candidate.write_text("def solve(): return 2\n", encoding="utf-8")
+        metrics = kwargs["evaluator"].evaluate(str(generated_candidate))
         assert metrics["combined_score"] == 0.91
         return SimpleNamespace(
             best_code="def solve(): return 2\n",
