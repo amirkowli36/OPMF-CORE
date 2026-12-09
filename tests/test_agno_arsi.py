@@ -1,0 +1,98 @@
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+agno = pytest.importorskip("agno")
+
+from opmf.integrations.agno_arsi import create_arsi_toolkit
+
+
+class FakeArsiClient:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
+
+    def doctor(self, **kwargs: Any) -> SimpleNamespace:
+        self.calls.append(("doctor", (), kwargs))
+        return SimpleNamespace(payload={"recipeId": "demo", "checks": []})
+
+    def run(self, experiment_id: str, **kwargs: Any) -> SimpleNamespace:
+        self.calls.append(("run", (experiment_id,), kwargs))
+        return SimpleNamespace(
+            status="succeeded",
+            payload={"id": experiment_id, "status": "succeeded"},
+        )
+
+    def show(self, experiment_id: str, **kwargs: Any) -> SimpleNamespace:
+        self.calls.append(("show", (experiment_id,), kwargs))
+        return SimpleNamespace(
+            payload={"id": experiment_id, "status": "succeeded"}
+        )
+
+
+def test_arsi_toolkit_registers_only_bounded_operations() -> None:
+    client = FakeArsiClient()
+    toolkit = create_arsi_toolkit(
+        client,  # type: ignore[arg-type]
+        max_run_seconds=700,
+        doctor_timeout_seconds=90,
+        show_timeout_seconds=30,
+    )
+
+    assert toolkit.name == "opmf_arsi"
+    assert set(toolkit.get_functions()) == {
+        "doctor_recipe",
+        "run_experiment",
+        "show_experiment",
+    }
+    assert toolkit.doctor_recipe() == {"recipeId": "demo", "checks": []}
+    assert toolkit.run_experiment("opmf-test-1") == {
+        "experiment_id": "opmf-test-1",
+        "status": "succeeded",
+        "result": {"id": "opmf-test-1", "status": "succeeded"},
+    }
+    assert toolkit.show_experiment("opmf-test-1") == {
+        "id": "opmf-test-1",
+        "status": "succeeded",
+    }
+    assert client.calls == [
+        ("doctor", (), {"timeout_seconds": 90}),
+        ("run", ("opmf-test-1",), {"timeout_seconds": 700}),
+        ("show", ("opmf-test-1",), {"timeout_seconds": 30}),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "error"),
+    [
+        ({"max_run_seconds": 0}, ValueError),
+        ({"max_run_seconds": 86_401}, ValueError),
+        ({"doctor_timeout_seconds": True}, TypeError),
+        ({"show_timeout_seconds": 0}, ValueError),
+    ],
+)
+def test_arsi_toolkit_rejects_unbounded_timeouts(
+    kwargs: dict[str, object], error: type[Exception]
+) -> None:
+    with pytest.raises(error):
+        create_arsi_toolkit(FakeArsiClient(), **kwargs)  # type: ignore[arg-type]
+
+
+def test_arsi_toolkit_is_an_agentos_compatible_toolkit() -> None:
+    from agno.agent import Agent
+    from agno.db.sqlite import SqliteDb
+    from agno.os import AgentOS
+
+    toolkit = create_arsi_toolkit(FakeArsiClient())  # type: ignore[arg-type]
+    database = SqliteDb(db_file=":memory:")
+    agent = Agent(name="OPMF ARSI bridge test", tools=[toolkit], db=database)
+    runtime = AgentOS(agents=[agent], db=database, scheduler=False, mcp=False)
+
+    assert runtime.get_app() is not None
+    assert set(toolkit.get_functions()) == {
+        "doctor_recipe",
+        "run_experiment",
+        "show_experiment",
+    }
