@@ -46,7 +46,8 @@ try:
         select,
         update,
     )
-    from sqlalchemy.dialects.postgresql import JSONB, insert as pg_insert
+    from sqlalchemy.dialects.postgresql import JSONB
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
     from sqlalchemy.engine import Engine
 except ImportError as exc:
     raise RuntimeError(
@@ -618,6 +619,7 @@ class PostgresJobStore(_PostgresStore):
                     self.table.c.job_id == job_id,
                     self.table.c.status == "running",
                     self.table.c.claimed_by == worker_id,
+                    self.table.c.lease_expires_at > now,
                 )
                 .values(
                     lease_expires_at=now + timedelta(seconds=lease_seconds),
@@ -642,6 +644,7 @@ class PostgresJobStore(_PostgresStore):
                     self.table.c.job_id == job_id,
                     self.table.c.status == "running",
                     self.table.c.claimed_by == worker_id,
+                    self.table.c.lease_expires_at > now,
                 )
                 .values(
                     status="succeeded",
@@ -683,6 +686,7 @@ class PostgresJobStore(_PostgresStore):
                     self.table.c.job_id == job_id,
                     self.table.c.status == "running",
                     self.table.c.claimed_by == worker_id,
+                    self.table.c.lease_expires_at > now,
                 )
                 .with_for_update()
             ).mappings().one_or_none()

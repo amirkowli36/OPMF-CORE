@@ -163,3 +163,38 @@ def test_postgres_job_failure_retries_then_becomes_terminal(
     assert saved is not None
     assert saved.status == "failed"
     assert saved.last_error_type == "RuntimeError"
+
+
+def test_postgres_expired_lease_owner_cannot_renew_or_complete(
+    postgres_jobs: Any,
+) -> None:
+    from sqlalchemy import update
+
+    from opmf.memory.jobs import LeaseLostError
+
+    store = postgres_jobs
+    job = store.enqueue(
+        "self.expired-owner",
+        {},
+        idempotency_key="expired-owner-order-001",
+    )
+    claimed = store.claim_next("worker-a", lease_seconds=30)
+    assert claimed is not None
+
+    with store.engine.begin() as connection:
+        connection.execute(
+            update(store.table)
+            .where(store.table.c.job_id == job.job_id)
+            .values(lease_expires_at=datetime.now(UTC) - timedelta(seconds=1))
+        )
+
+    assert store.renew_lease(job.job_id, "worker-a", lease_seconds=30) is False
+    with pytest.raises(LeaseLostError):
+        store.complete(job.job_id, "worker-a", {"must_not_complete": True})
+    with pytest.raises(LeaseLostError):
+        store.fail(
+            job.job_id,
+            "worker-a",
+            error_type="RuntimeError",
+            retry_delay_seconds=0,
+        )

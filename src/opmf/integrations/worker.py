@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -104,7 +103,8 @@ class Worker:
                 raise LookupError(f"No handler registered for job type {job.job_type}")
             result = handler(job)
             normalized_result = normalize_json_mapping(result, label="job result")
-        except Exception as exc:
+        # Any handler failure must be converted into a bounded durable retry.
+        except Exception as exc:  # noqa: BLE001
             stop_heartbeat.set()
             heartbeat.join(timeout=2)
             if lease_lost.is_set():
@@ -114,12 +114,20 @@ class Worker:
                     attempts=job.attempts,
                     error_type=type(exc).__name__,
                 )
-            status = self.store.fail(
-                job.job_id,
-                self.worker_id,
-                error_type=type(exc).__name__,
-                retry_delay_seconds=self.retry_delay_seconds,
-            )
+            try:
+                status = self.store.fail(
+                    job.job_id,
+                    self.worker_id,
+                    error_type=type(exc).__name__,
+                    retry_delay_seconds=self.retry_delay_seconds,
+                )
+            except LeaseLostError:
+                return JobOutcome(
+                    job_id=job.job_id,
+                    status="lease_lost",
+                    attempts=job.attempts,
+                    error_type=type(exc).__name__,
+                )
             return JobOutcome(
                 job_id=job.job_id,
                 status=status,
@@ -136,8 +144,6 @@ class Worker:
                 attempts=job.attempts,
             )
         try:
-            # Ensure the result remains JSON-serializable before the DB write.
-            json.dumps(normalized_result, allow_nan=False)
             self.store.complete(job.job_id, self.worker_id, normalized_result)
         except LeaseLostError:
             return JobOutcome(
@@ -169,7 +175,8 @@ class Worker:
                     self.worker_id,
                     lease_seconds=self.lease_seconds,
                 )
-            except Exception:
+            # A store outage means this worker cannot prove it still owns the lease.
+            except Exception:  # noqa: BLE001
                 lease_lost.set()
                 return
             if not renewed:
