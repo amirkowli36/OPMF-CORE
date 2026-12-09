@@ -41,11 +41,24 @@ class DockerProductValidator:
             workspace,
         )
         if result.timed_out:
-            raise RuntimeError("generated product tests timed out in Docker")
+            details = "\n".join(
+                part
+                for part in (result.stdout, result.stderr)
+                if part
+            )
+            raise RuntimeError(
+                "generated product tests timed out in Docker. "
+                f"Output:\n{details[-6_000:]}"
+            )
         if result.return_code != 0:
+            details = "\n".join(
+                part
+                for part in (result.stdout, result.stderr)
+                if part
+            )
             raise RuntimeError(
                 "generated product tests failed in Docker "
-                f"(return_code={result.return_code})"
+                f"(return_code={result.return_code}). Output:\n{details[-6_000:]}"
             )
         return {
             "status": "passed",

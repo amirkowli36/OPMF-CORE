@@ -63,7 +63,7 @@ class BotTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             store = ConversationStore(
                 Path(directory) / "history.sqlite3",
-                history_limit=3,
+                limit=3,
             )
             for index in range(5):
                 store.add(42, "user", f"message-{index}")
