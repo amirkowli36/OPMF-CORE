@@ -34,6 +34,9 @@ class FakeRunner:
         assert (workspace / "opmf_eval_worker.py").is_file()
         assert (workspace / "evaluation" / "evaluator.py").is_file()
         assert not (workspace / "evaluation" / ".env").exists()
+        self.fixture_content = (
+            workspace / "evaluation" / "fixtures" / "case.txt"
+        ).read_text(encoding="utf-8")
         return self.result
 
 
@@ -69,7 +72,7 @@ def test_sandbox_evaluator_copies_bundle_and_returns_metrics(tmp_path: Path) -> 
     command, workspace = runner.calls[0]
     assert command[0:2] == ("python", "-I")
     assert command[-2:] == ("--bundle-root", "/workspace/evaluation")
-    assert (workspace / "evaluation" / "fixtures" / "case.txt").read_text() == "fixture"
+    assert runner.fixture_content == "fixture"
 
 
 def test_sandbox_evaluator_rejects_bundle_symlinks(tmp_path: Path) -> None:
