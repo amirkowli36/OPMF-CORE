@@ -1,0 +1,12 @@
+services:
+  support-bot:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - support_data:/app/data
+    init: true
+
+volumes:
+  support_data:
