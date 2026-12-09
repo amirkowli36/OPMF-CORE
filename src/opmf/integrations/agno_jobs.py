@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from time import monotonic_ns
 from typing import Any
 
@@ -14,6 +15,7 @@ def create_job_toolkit(
     *,
     allowed_job_types: set[str] | frozenset[str],
     max_attempts: int = 3,
+    max_attempts_by_type: Mapping[str, int] | None = None,
     audit_store: AuditStore | None = None,
     actor_id: str = "opmf-agent",
 ) -> Any:
@@ -25,6 +27,23 @@ def create_job_toolkit(
         raise TypeError("max_attempts must be an integer")
     if not 1 <= max_attempts <= 10:
         raise ValueError("max_attempts must be between 1 and 10")
+    if max_attempts_by_type is None:
+        attempts_by_type: dict[str, int] = {}
+    else:
+        if not isinstance(max_attempts_by_type, Mapping):
+            raise TypeError("max_attempts_by_type must be a mapping")
+        attempts_by_type = {}
+        for job_type, attempts in max_attempts_by_type.items():
+            checked_type = validate_job_type(job_type)
+            if checked_type not in allowed:
+                raise ValueError(
+                    f"attempt limit configured for a job type that is not allowlisted: {checked_type}"
+                )
+            if isinstance(attempts, bool) or not isinstance(attempts, int):
+                raise TypeError("per-type max_attempts values must be integers")
+            if not 1 <= attempts <= 10:
+                raise ValueError("per-type max_attempts values must be between 1 and 10")
+            attempts_by_type[checked_type] = attempts
     if not isinstance(actor_id, str) or not actor_id.strip():
         raise ValueError("actor_id must be a non-empty string")
 
@@ -40,6 +59,7 @@ def create_job_toolkit(
             self._store = store
             self._allowed = allowed
             self._max_attempts = max_attempts
+            self._attempts_by_type = attempts_by_type
             self._audit_store = audit_store
             self._actor_id = actor_id
             super().__init__(
@@ -120,7 +140,9 @@ def create_job_toolkit(
                     checked_type,
                     payload,
                     idempotency_key=idempotency_key,
-                    max_attempts=self._max_attempts,
+                    max_attempts=self._attempts_by_type.get(
+                        checked_type, self._max_attempts
+                    ),
                 )
             except Exception as exc:
                 self._audit_finish(

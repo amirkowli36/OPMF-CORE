@@ -90,6 +90,14 @@ The toolkit does not create schedules or workers. It provides bounded, manually 
 
 Delivery is at-least-once rather than exactly-once. A handler can perform an external side effect and then lose its process before the completion transaction. External operations must use stable idempotency keys. Job payloads must not contain secrets, and arbitrary code or shell commands are never dispatched from payload data.
 
+## Evolution job handlers
+
+The create_arsi_run_handler and create_openevolve_run_handler factories bind the existing engines to the durable Worker. They accept only ID-only payloads and validate stable idempotency keys; all recipe/config paths, time budgets, iteration counts, evaluator settings, output directories, and sandbox settings are fixed by host code.
+
+These handlers deliberately require one attempt per job. ARSI is never automatically resumed by a worker retry. OpenEvolve returns an already-persisted summary when available and refuses to rerun into an existing output directory if the summary is missing. This makes crash recovery inspectable rather than destructive. create_job_toolkit supports max_attempts_by_type so other idempotent handlers can retain bounded retries.
+
+The ARSI handler treats the engine's own non-success terminal status as a failed job. The OpenEvolve handler persists the completed summary before returning it to the queue. Both emit append-only audit start/finish events and store exception type names rather than raw exception messages.
+
 ## Safety boundaries
 
 - Candidate values in the OPMF numeric optimizer are data, not executable programs.
@@ -126,11 +134,10 @@ Delivery is at-least-once rather than exactly-once. A handler can perform an ext
 
 ## Next engineering stages
 
-1. Register bounded ARSI and OpenEvolve handlers with stable experiment IDs, resume rules, and post-run inspection.
+1. Add explicit approval and scheduling controls for self-evolution requests, with independent baseline comparison and candidate review.
 2. Build the customer product factory: requirement intake, code generation, isolated tests, packaging, and release evidence.
-3. Add explicit scheduling and lifecycle controls for approved task types.
-4. Add independent candidate evaluation, approval, rollback, and end-to-end recovery benchmarks.
-5. Integrate EvoAgentX, DSPy, and EvoSkill behind separate adapters where tests show a clear benefit.
+3. Add release packaging, product isolation, and end-to-end recovery tests.
+4. Integrate EvoAgentX, DSPy, and EvoSkill behind separate adapters where tests show a clear benefit.
 
 ## License and reference-code policy
 
