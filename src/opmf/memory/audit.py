@@ -28,7 +28,9 @@ class AuditEvent:
     def __post_init__(self) -> None:
         if not isinstance(self.operation, str) or not self.operation.strip():
             raise ValueError("operation must be a non-empty string")
-        if self.status not in {"started", "succeeded", "failed", "timed_out"}:
+        if not isinstance(self.status, str) or self.status not in {
+            "started", "succeeded", "failed", "timed_out"
+        }:
             raise ValueError("unsupported audit event status")
         if not isinstance(self.actor, str) or not self.actor.strip():
             raise ValueError("actor must be a non-empty string")
@@ -48,8 +50,11 @@ class AuditEvent:
             raise TypeError("metadata must be a mapping")
 
         metadata = dict(self.metadata)
+        if any(not isinstance(key, str) for key in metadata):
+            raise TypeError("metadata keys must be strings")
         json.dumps(metadata, allow_nan=False, sort_keys=True)
         object.__setattr__(self, "metadata", MappingProxyType(metadata))
+        object.__setattr__(self, "occurred_at", self.occurred_at.astimezone(timezone.utc))
 
 
 class AuditStore(Protocol):
