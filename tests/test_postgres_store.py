@@ -181,3 +181,70 @@ def test_postgres_agentos_supports_durable_queue_and_scheduler(
 
     assert runtime.get_app() is not None
     assert database.db_schema == schema
+
+
+def test_postgres_openevolve_run_roundtrip_duplicate_and_digest_detection(
+    postgres_engine: tuple[Any, str],
+) -> None:
+    from sqlalchemy import update
+    from sqlalchemy.exc import IntegrityError
+
+    from opmf.integrations.openevolve import OpenEvolveRunResult
+    from opmf.memory.postgres import PostgresOpenEvolveRunStore
+
+    engine, schema = postgres_engine
+    store = PostgresOpenEvolveRunStore(engine=engine, schema=schema)
+    result = OpenEvolveRunResult(
+        run_id="opmf-openevolve-" + uuid4().hex,
+        best_score=0.93,
+        metrics={"combined_score": 0.93, "runtime": 0.12},
+        best_code_path="/workspace/openevolve-runs/run-1/best_candidate.py",
+        best_code_sha256="a" * 64,
+        output_dir="/workspace/openevolve-runs/run-1",
+    )
+
+    assert store.save(result) == result.run_id
+    expected = {
+        "schema_version": 1,
+        "run_id": result.run_id,
+        "best_score": 0.93,
+        "metrics": {"combined_score": 0.93, "runtime": 0.12},
+        "best_code_path": result.best_code_path,
+        "best_code_sha256": result.best_code_sha256,
+        "output_dir": result.output_dir,
+    }
+    assert store.get(result.run_id) == expected
+    assert store.load_all() == [expected]
+
+    with pytest.raises(IntegrityError):
+        store.save(result)
+
+    with engine.begin() as connection:
+        connection.execute(
+            update(store.table)
+            .where(store.table.c.run_id == result.run_id)
+            .values(payload={**expected, "best_score": 0.01})
+        )
+    with pytest.raises(ValueError, match="digest mismatch"):
+        store.get(result.run_id)
+
+
+def test_postgres_openevolve_store_rejects_nonfinite_metrics(
+    postgres_engine: tuple[Any, str],
+) -> None:
+    from opmf.integrations.openevolve import OpenEvolveRunResult
+    from opmf.memory.postgres import PostgresOpenEvolveRunStore
+
+    engine, schema = postgres_engine
+    store = PostgresOpenEvolveRunStore(engine=engine, schema=schema)
+    result = OpenEvolveRunResult(
+        run_id="opmf-openevolve-invalid-" + uuid4().hex,
+        best_score=0.93,
+        metrics={"combined_score": float("nan")},
+        best_code_path=None,
+        best_code_sha256=None,
+        output_dir="/workspace/openevolve-runs/invalid",
+    )
+
+    with pytest.raises(ValueError, match="Out of range float"):
+        store.save(result)
