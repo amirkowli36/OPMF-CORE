@@ -100,7 +100,7 @@ class JsonlHistoryStore:
                         f"Invalid JSON in {self.path} at line {line_number}"
                     ) from exc
                 if not isinstance(document, dict):
-                    raise ValueError(
+                    raise TypeError(
                         f"Expected a JSON object in {self.path} at line {line_number}"
                     )
                 if document.get("schema_version") != 1:
