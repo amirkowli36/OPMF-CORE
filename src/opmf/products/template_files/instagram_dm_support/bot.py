@@ -20,7 +20,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-
 LOGGER = logging.getLogger("instagram_support")
 MAX_WEBHOOK_BYTES = 1_048_576
 MAX_INSTAGRAM_TEXT_BYTES = 1_000
