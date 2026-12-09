@@ -159,7 +159,7 @@ class OpenEvolveSandboxEvaluator:
             if not path.is_file():
                 raise ValueError(f"evaluation bundle contains an unsupported file: {relative}")
             if path.name == ".env" or path.name.startswith(".env."):
-                raise ValueError("evaluation bundle cannot contain environment files")
+                continue
             files.append(path)
             total_bytes += path.stat().st_size
             if len(files) > self.max_bundle_files:
@@ -185,9 +185,15 @@ class OpenEvolveSandboxEvaluator:
                 message += f": {detail}"
             raise OpenEvolveEvaluationError(message)
 
+        def reject_nonstandard_constant(value: str) -> None:
+            raise ValueError(f"non-standard JSON constant: {value}")
+
         try:
-            payload = json.loads(result.stdout)
-        except json.JSONDecodeError as exc:
+            payload = json.loads(
+                result.stdout,
+                parse_constant=reject_nonstandard_constant,
+            )
+        except (json.JSONDecodeError, ValueError) as exc:
             raise OpenEvolveEvaluationError(
                 "sandboxed evaluator returned invalid JSON"
             ) from exc
