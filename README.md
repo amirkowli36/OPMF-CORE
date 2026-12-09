@@ -335,9 +335,59 @@ worker = Worker(
 )
 ~~~
 
-Run the worker under a process supervisor and pass it a threading.Event that is set during graceful shutdown. The handler functions above are host-owned application code, not generated dynamically by the model. The current milestone supplies the queue, leases, retries, recovery, and AgentOS submit/show interface; ARSI/OpenEvolve task adapters and the customer product factory are subsequent integrations.
+Run the worker under a process supervisor and pass it a threading.Event that is set during graceful shutdown. The handler functions above are host-owned application code, not generated dynamically by the model. The current milestone supplies the queue, leases, retries, recovery, and AgentOS submit/show interface. ARSI and OpenEvolve job handlers are described below; the customer product factory remains a subsequent integration.
 
 Jobs are idempotent by key and claimed using PostgreSQL row locks. A worker renews its lease during long-running tasks. Expired jobs can be reclaimed, and jobs stop retrying at their configured attempt limit. Delivery is **at-least-once**, not exactly-once: a process can finish an external side effect and crash before committing success. Handlers must therefore use stable operation IDs/idempotency keys for external APIs. Job payloads are limited to JSON objects and must contain references to secrets, never API keys or passwords. The worker only dispatches host-registered handlers; it does not execute arbitrary shell commands or code supplied in a job payload.
+
+## Evolution jobs on the durable worker
+
+The worker can now dispatch two host-configured evolution job types. The model supplies only a stable ID; source paths, ARSI Recipe, OpenEvolve config, evaluator, iteration budget, and Docker limits stay fixed in host code.
+
+~~~python
+from opmf.integrations.agno_jobs import create_job_toolkit
+from opmf.integrations.job_handlers import (
+    create_arsi_run_handler,
+    create_openevolve_run_handler,
+)
+
+job_tools = create_job_toolkit(
+    jobs,
+    allowed_job_types={"arsi.run", "openevolve.run", "customer.generate"},
+    max_attempts=3,
+    max_attempts_by_type={
+        "arsi.run": 1,
+        "openevolve.run": 1,
+    },
+    audit_store=audit_store,
+)
+
+worker = Worker(
+    jobs,
+    handlers={
+        "arsi.run": create_arsi_run_handler(
+            arsi_client,
+            timeout_seconds=900,
+            audit_store=audit_store,
+        ),
+        "openevolve.run": create_openevolve_run_handler(
+            openevolve_client,
+            initial_program="src/opmf/core/engine.py",
+            evaluation_bundle="benchmarks/core",
+            evaluator_file="evaluator.py",
+            config_file="configs/openevolve.yaml",
+            iterations=25,
+            run_store=openevolve_store,
+            audit_store=audit_store,
+        ),
+        # customer.generate remains a host-implemented handler.
+    },
+    worker_id="opmf-worker-01",
+)
+~~~
+
+ARSI and OpenEvolve handlers require a deterministic idempotency key (arsi:<experiment_id> or openevolve:<run_id>) and a payload containing only the matching ID. They require max_attempts=1: ARSI is not resumed automatically after an uncertain run, and OpenEvolve refuses to overwrite an existing output directory without a persisted summary. A previously saved OpenEvolve summary is returned without rerunning the engine. Recovery from a partial/uncertain run is an explicit inspection task, not a blind retry.
+
+Per-type attempt limits let safe customer build handlers use a bounded retry count while preserving one-shot behavior for evolution operations. No actual model-provider call is made by importing or configuring these handlers; a run uses only the model endpoint already defined in the host-owned ARSI Recipe or OpenEvolve config. Keep those provider settings host-controlled, and do not place credentials in job payloads.
 
 ## ARSI bridge and Agno tools
 

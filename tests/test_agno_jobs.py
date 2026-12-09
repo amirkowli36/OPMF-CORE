@@ -112,3 +112,54 @@ def test_agno_job_toolkit_rejects_unallowlisted_job_type() -> None:
 def test_agno_job_toolkit_rejects_empty_allowlist() -> None:
     with pytest.raises(ValueError, match="non-empty"):
         create_job_toolkit(FakeJobStore(), allowed_job_types=set())  # type: ignore[arg-type]
+
+
+def test_agno_job_toolkit_supports_per_type_attempt_limits() -> None:
+    store = FakeJobStore()
+    toolkit = create_job_toolkit(
+        store,  # type: ignore[arg-type]
+        allowed_job_types={"arsi.run", "openevolve.run", "customer.generate"},
+        max_attempts=3,
+        max_attempts_by_type={"arsi.run": 1, "openevolve.run": 1},
+    )
+
+    arsi = toolkit.submit_job(
+        "arsi.run",
+        {"experiment_id": "evolution-001"},
+        "arsi:evolution-001",
+    )
+    openevolve = toolkit.submit_job(
+        "openevolve.run",
+        {"run_id": "evolution-002"},
+        "openevolve:evolution-002",
+    )
+    customer = toolkit.submit_job(
+        "customer.generate",
+        {"product": "telegram-support"},
+        "customer:request-003",
+    )
+
+    assert arsi["max_attempts"] == 1
+    assert openevolve["max_attempts"] == 1
+    assert customer["max_attempts"] == 3
+
+
+@pytest.mark.parametrize(
+    ("allowlist", "attempts", "error"),
+    [
+        ({"arsi.run"}, {"customer.generate": 1}, ValueError),
+        ({"arsi.run"}, {"arsi.run": 0}, ValueError),
+        ({"arsi.run"}, {"arsi.run": True}, TypeError),
+    ],
+)
+def test_agno_job_toolkit_validates_per_type_attempt_limits(
+    allowlist: set[str],
+    attempts: dict[str, object],
+    error: type[Exception],
+) -> None:
+    with pytest.raises(error):
+        create_job_toolkit(
+            FakeJobStore(),  # type: ignore[arg-type]
+            allowed_job_types=allowlist,
+            max_attempts_by_type=attempts,  # type: ignore[arg-type]
+        )
