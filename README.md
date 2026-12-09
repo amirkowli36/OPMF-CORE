@@ -6,7 +6,7 @@ OPMF is an independent, modular framework for controlled experimentation with sy
 
 ## Current status
 
-**Milestone 6: PostgreSQL persistence, audit, and durable AgentOS setup.** OPMF now supports PostgreSQL-backed evolution history and audit events, can share an Agno `PostgresDb` engine, and can configure AgentOS scheduling and durable queue execution explicitly. The Agno Toolkit records ARSI operation-start and operation-result events when an audit store is supplied.
+**Milestone 8: OpenEvolve AgentOS tools and PostgreSQL run records.** OPMF now exposes the pinned OpenEvolve engine through a fixed-configuration Agno Toolkit, persists completed code-evolution summaries in a dedicated PostgreSQL table, and records start/result audit events. The agent can start a configured run and inspect its stored result, but cannot change paths, model configuration, Docker settings, or iteration budget.
 
 The ARSI integration is verified against the public `amirkowli36/arsi` source checkout by running its credential-free minimal experiment through the OPMF bridge in CI. PostgreSQL persistence is tested against a real PostgreSQL 16 service. These tests prove persistence and integration behavior, not real-model quality improvement or autonomous production self-modification.
 
@@ -21,7 +21,8 @@ The ARSI integration is verified against the public `amirkowli36/arsi` source ch
 - ARSI Recipes must define their own operation, evaluation, and elapsed-time budgets; OPMF adds a separate process timeout.
 - The bridge never invokes a shell and confines Recipe and plugin paths to the configured ARSI workspace.
 - The Agno Toolkit exposes only three fixed operations and imposes owner-configured timeouts.
-- When audit storage is enabled, a start event must persist before an ARSI operation begins.
+- When audit storage is enabled, a start event must persist before an ARSI or OpenEvolve operation begins.
+- OpenEvolve's AgentOS Toolkit exposes only run-by-ID and show-by-ID; it does not expose file editing, Git, merge, or deployment actions.
 - No autonomous scheduler, model provider, or self-modifying deployment is enabled implicitly.
 - Production changes require tests, review, explicit human approval, and rollback.
 
