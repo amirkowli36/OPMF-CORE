@@ -37,9 +37,16 @@ The sandbox adapter is not yet connected to the evolution engine. See [Sandbox v
 3. **Bounded execution:** each CLI call has a strict wall-clock timeout and maximum combined stdout/stderr size.
 4. **Protocol validation:** successful commands must return a JSON object; nonzero exit, timeout, missing executable, malformed JSON, and oversized output are distinct errors.
 5. **Operations:** doctor, run, and show are exposed as typed Python calls. A run uses a caller-supplied stable experiment ID and optional resume flag.
-6. **End-to-end verification:** CI checks out the public ARSI source, installs Node 24/pnpm 11.22, builds ARSI, and runs its deterministic credential-free minimal experiment through OPMF.
+6. **End-to-end verification:** CI builds ARSI with Node 24 and pnpm 11.22, then runs the deterministic credential-free minimal experiment through OPMF.
 
-This is a working process bridge, not yet a continuously operating autonomous system. The CI smoke test verifies ARSI's synthetic text-predicate example; it does not call an LLM, prove real-world improvement, or grant ARSI permission to modify OPMF's source. Agno does not yet trigger or supervise ARSI experiments.
+## Implemented in Agno + ARSI toolkit v1
+
+1. **AgentOS tool surface:** a lazy Agno Toolkit exposes only `doctor_recipe`, `run_experiment`, and `show_experiment`.
+2. **Owner-controlled bounds:** doctor, run, and show timeouts are fixed when the host constructs the toolkit; the model cannot increase them.
+3. **Operational guidance:** the toolkit instructions require readiness checks, explicit experiment intent, post-run inspection, and evidence-based improvement claims.
+4. **AgentOS verification:** CI creates an Agno Agent with the toolkit, constructs an AgentOS FastAPI app, and verifies all three tools are registered.
+
+This connects the ARSI bridge to an Agno-hosted agent, but it does not yet configure a model provider, schedule recurring experiments, or create a long-running worker. The CI smoke test remains deterministic and credential-free; it does not prove real-model quality improvement or autonomous production self-modification.
 
 ## Safety boundaries
 
@@ -51,6 +58,7 @@ This is a working process bridge, not yet a continuously operating autonomous sy
 - The ARSI bridge never invokes a shell and does not permit Recipe/plugin paths outside its workspace.
 - The ARSI CLI inherits the caller's environment unless explicitly overridden; provide only the credentials required for the selected Recipe.
 - The Recipe must set explicit ARSI operation/evaluation/time budgets. The bridge's process timeout is a separate outer limit.
+- The Agno Toolkit does not expose filesystem editing, Git writes, deployment, merge, or credential-management tools.
 - The engine never modifies source files, commits changes, or deploys candidates.
 - Production changes require regression evaluation, human approval, and a rollback path.
 - AgentOS durable jobs and scheduler capabilities must be enabled deliberately, with persistent storage and explicit retry/idempotency policies.
@@ -61,18 +69,17 @@ This is a working process bridge, not yet a continuously operating autonomous sy
 - The first selector uses tournament parent choice and elitist survival; crossover and adaptive strategies are not included.
 - JSONL history is append-only and intended for a single writer. Multi-process coordination and tamper-evident storage are future work.
 - The Docker sandbox adapter is not yet integrated with the evaluator protocol.
-- The Agno adapter currently provides runtime construction only; it does not yet register OPMF's own agents or tools.
+- The Agno runtime adapter currently provides runtime construction and an ARSI Toolkit; it does not yet register OPMF's own orchestrator or evaluator agents.
 - ARSI is invoked as a subprocess; there is no long-lived worker, scheduler integration, or automatic Recipe generation yet.
 - ARSI's candidate-editing environment and evaluator must be configured by the Recipe. The OPMF Docker sandbox is not automatically imposed on ARSI's subprocesses.
 - OpenEvolve, EvoAgentX, DSPy, and EvoSkill are not yet integrated.
-- The current tests establish core behavior and the ARSI credential-free integration path; they do not prove improvement for every objective function or complete resistance to container escapes.
+- The current tests establish core behavior, the ARSI credential-free integration path, and Agno toolkit registration; they do not prove improvement for every objective function or complete resistance to container escapes.
 
 ## Next engineering stages
 
-1. Register OPMF's orchestrator, evaluator, and ARSI bridge as explicit AgentOS tools.
-2. Add PostgreSQL-backed durable state, run scheduling, and audit records.
-3. Integrate OpenEvolve, EvoAgentX, DSPy, and EvoSkill behind isolated adapters.
-4. Add end-to-end benchmarks, candidate comparison, approval, rollback, and recovery tests.
+1. Add PostgreSQL-backed durable state, run scheduling, and audit records.
+2. Integrate OpenEvolve, EvoAgentX, DSPy, and EvoSkill behind isolated adapters.
+3. Add end-to-end benchmarks, candidate comparison, approval, rollback, and recovery tests.
 
 ## License and reference-code policy
 
