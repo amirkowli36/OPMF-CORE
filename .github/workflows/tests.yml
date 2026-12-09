@@ -23,7 +23,9 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install package and test dependencies
-        run: python -m pip install -e ".[dev]"
+        run: python -m pip install -e ".[dev,runtime]"
+      - name: Verify Agno AgentOS imports
+        run: python -c "from agno.os import AgentOS, QueueConfig; print('Agno AgentOS import OK')"
       - name: Run tests
         run: python -m pytest -q
       - name: Check formatting and lint
