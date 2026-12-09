@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from math import isfinite
 from types import MappingProxyType
 from typing import Mapping
@@ -31,7 +32,10 @@ class EvolutionConfig:
             if not isinstance(pair, (tuple, list)) or len(pair) != 2:
                 raise ValueError(f"bounds[{name!r}] must contain (lower, upper)")
             lower, upper = pair
-            if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in pair):
+            if any(
+                isinstance(value, bool) or not isinstance(value, (int, float))
+                for value in pair
+            ):
                 raise TypeError(f"bounds[{name!r}] values must be numeric")
             lower_value, upper_value = float(lower), float(upper)
             if not isfinite(lower_value) or not isfinite(upper_value):
