@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from time import monotonic_ns
 from typing import Any
@@ -54,7 +55,7 @@ def create_openevolve_toolkit(
     if target_score is not None:
         if isinstance(target_score, bool) or not isinstance(target_score, (int, float)):
             raise TypeError("target_score must be numeric")
-        if not __import__("math").isfinite(float(target_score)):
+        if not math.isfinite(float(target_score)):
             raise ValueError("target_score must be finite")
     for name, value in (
         ("max_bundle_bytes", max_bundle_bytes),
