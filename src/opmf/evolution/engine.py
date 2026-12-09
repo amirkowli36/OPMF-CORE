@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import random
-from uuid import uuid4
 from collections.abc import Mapping
+from uuid import uuid4
 
 from opmf.core.models import (
     Candidate,
