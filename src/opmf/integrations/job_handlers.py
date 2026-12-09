@@ -156,7 +156,7 @@ def create_arsi_run_handler(
                 },
                 label="ARSI job result",
             )
-        except Exception as exc
+        except Exception as exc:
             _audit_finish(
                 audit_store,
                 operation=operation,
