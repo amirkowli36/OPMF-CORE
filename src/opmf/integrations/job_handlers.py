@@ -298,7 +298,7 @@ def create_openevolve_run_handler(
             )
             run_store.save(result)
             response = _openevolve_summary(result)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             _audit_finish(
                 audit_store,
                 operation=operation,
