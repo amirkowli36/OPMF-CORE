@@ -246,7 +246,7 @@ def main() -> int:
     args = parser.parse_args()
     logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO").upper())
     try:
-        config = Config.from_env()
+        Config.from_env()
         if args.check_config:
             print("Configuration is valid.")
             return 0
