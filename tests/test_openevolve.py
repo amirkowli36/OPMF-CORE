@@ -187,6 +187,7 @@ def test_openevolve_client_passes_bounded_config_and_persists_best_code(
         metrics = kwargs["evaluator"].evaluate(str(generated_candidate))
         assert metrics["combined_score"] == 0.91
         return SimpleNamespace(
+            best_program=object(),
             best_code="def solve(): return 2\n",
             best_score=0.93,
             metrics={"combined_score": 0.93},
