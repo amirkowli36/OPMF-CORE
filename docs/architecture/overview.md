@@ -73,7 +73,7 @@ This establishes PostgreSQL-backed persistence and a scheduler/queue-capable Age
 - The numeric engine never executes candidate-supplied Python, shell commands, or generated source code.
 - OpenEvolve model calls run on the host process; configure credentials only in the host environment or OpenEvolve config.
 - The OpenEvolve candidate container receives no environment secrets and has network disabled. Its workspace mount is read-only.
-- The evaluation bundle is trusted application code and shares a container with the candidate; it must independently measure the candidate rather than trust candidate-reported scores.
+- The evaluation bundle is trusted application code and shares a container with the candidate; it must run candidates as separate subprocesses, never import them into the evaluator process, and independently compute scores rather than trust candidate-reported metrics.
 - Evaluators are trusted Python components. Do not pass untrusted evaluator code into the process.
 - Docker is defense-in-depth, not a perfect security boundary. Hostile workloads require a dedicated patched host or VM; stronger multi-tenant isolation should use microVMs or disposable VMs.
 - The sandbox must not receive the Docker socket or secrets.
