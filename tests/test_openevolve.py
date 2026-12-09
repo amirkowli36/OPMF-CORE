@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -12,7 +13,7 @@ from opmf.integrations.openevolve import (
     OpenEvolveEvaluationError,
     OpenEvolveSandboxEvaluator,
 )
-from opmf.sandbox import SandboxConfig, SandboxResult
+from opmf.sandbox import DockerSandboxRunner, SandboxConfig, SandboxResult
 
 
 class FakeRunner:
@@ -243,3 +244,40 @@ def test_openevolve_client_rejects_invalid_run_limits(
             iterations=kwargs.get("iterations", 1),  # type: ignore[arg-type]
             run_id=kwargs.get("run_id"),  # type: ignore[arg-type]
         )
+
+
+@pytest.mark.skipif(
+    not os.environ.get("OPMF_TEST_DOCKER_IMAGE"),
+    reason="real Docker evaluator image is not configured",
+)
+def test_candidate_and_evaluator_really_run_inside_docker(tmp_path: Path) -> None:
+    bundle = tmp_path / "evaluation"
+    bundle.mkdir()
+    (bundle / "evaluator.py").write_text(
+        "import importlib.util\n"
+        "def evaluate(program_path):\n"
+        "    spec = importlib.util.spec_from_file_location('candidate', program_path)\n"
+        "    module = importlib.util.module_from_spec(spec)\n"
+        "    spec.loader.exec_module(module)\n"
+        "    return {'combined_score': 1.0 if module.answer() == 42 else 0.0}\n",
+        encoding="utf-8",
+    )
+    candidate = tmp_path / "candidate.py"
+    candidate.write_text("def answer():\n    return 42\n", encoding="utf-8")
+
+    runner = DockerSandboxRunner(
+        SandboxConfig(
+            image=os.environ["OPMF_TEST_DOCKER_IMAGE"],
+            timeout_seconds=30,
+            memory_limit="512m",
+            cpu_limit=1.0,
+            pids_limit=32,
+        )
+    )
+    evaluator = OpenEvolveSandboxEvaluator(
+        evaluation_bundle=bundle,
+        evaluator_file="evaluator.py",
+        runner=runner,
+    )
+
+    assert evaluator.evaluate(candidate) == {"combined_score": 1.0}
