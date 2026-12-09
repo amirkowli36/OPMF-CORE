@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from math import isfinite
 from types import MappingProxyType
-from typing import Mapping
+from collections.abc import Mapping
 
 
 def _freeze_numeric_mapping(
