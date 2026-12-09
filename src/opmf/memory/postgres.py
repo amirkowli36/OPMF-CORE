@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping
+from datetime import timezone
 from typing import Any
 
 from opmf.core.models import RunResult
@@ -14,7 +15,6 @@ from opmf.memory.jsonl import run_result_to_dict
 
 try:
     from sqlalchemy import (
-        JSON,
         Column,
         DateTime,
         Integer,
@@ -30,7 +30,6 @@ try:
     )
     from sqlalchemy.dialects.postgresql import JSONB
     from sqlalchemy.engine import Engine
-    from sqlalchemy.exc import IntegrityError
 except ImportError as exc:
     raise RuntimeError(
         "PostgreSQL stores require SQLAlchemy and psycopg; install opmf-core[postgres]."
@@ -104,13 +103,19 @@ class PostgresHistoryStore(_PostgresStore):
     ) -> None:
         super().__init__(db_url=db_url, engine=engine, schema=schema)
         table_name = _identifier(table_name, "table_name")
+        assert table_name is not None
         self.metadata = MetaData(schema=self.schema)
         self.table = Table(
             table_name,
             self.metadata,
             Column("run_id", String(64), primary_key=True),
             Column("schema_version", SmallInteger, nullable=False),
-            Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+            Column(
+                "created_at",
+                DateTime(timezone=True),
+                nullable=False,
+                server_default=func.now(),
+            ),
             Column("evaluation_count", Integer, nullable=False),
             Column("generations_completed", Integer, nullable=False),
             Column("stop_reason", Text, nullable=False),
@@ -133,11 +138,8 @@ class PostgresHistoryStore(_PostgresStore):
             "payload": document,
             "payload_sha256": _digest(document),
         }
-        try:
-            with self.engine.begin() as connection:
-                connection.execute(insert(self.table).values(**values))
-        except IntegrityError:
-            raise
+        with self.engine.begin() as connection:
+            connection.execute(insert(self.table).values(**values))
         return result.run_id
 
     def get(self, run_id: str) -> dict[str, Any] | None:
@@ -155,7 +157,9 @@ class PostgresHistoryStore(_PostgresStore):
     def load_all(self, *, limit: int | None = None) -> list[dict[str, Any]]:
         """Load run documents in creation order, verifying every digest."""
         if limit is not None and (
-            isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100_000
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or not 1 <= limit <= 100_000
         ):
             raise ValueError("limit must be an integer between 1 and 100000")
         statement = select(
@@ -203,6 +207,7 @@ class PostgresAuditStore(_PostgresStore):
     ) -> None:
         super().__init__(db_url=db_url, engine=engine, schema=schema)
         table_name = _identifier(table_name, "table_name")
+        assert table_name is not None
         self.metadata = MetaData(schema=self.schema)
         self.table = Table(
             table_name,
@@ -252,7 +257,11 @@ class PostgresAuditStore(_PostgresStore):
         limit: int = 100,
     ) -> list[dict[str, Any]]:
         """Return newest audit events first and verify each event digest."""
-        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 10_000:
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or not 1 <= limit <= 10_000
+        ):
             raise ValueError("limit must be an integer between 1 and 10000")
         statement = select(self.table).order_by(
             self.table.c.occurred_at.desc(), self.table.c.event_id.desc()
@@ -266,7 +275,7 @@ class PostgresAuditStore(_PostgresStore):
         for row in rows:
             document = {
                 "event_id": row["event_id"],
-                "occurred_at": row["occurred_at"].isoformat(),
+                "occurred_at": row["occurred_at"].astimezone(timezone.utc).isoformat(),
                 "operation": row["operation"],
                 "status": row["status"],
                 "experiment_id": row["experiment_id"],
