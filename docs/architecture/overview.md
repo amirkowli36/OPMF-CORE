@@ -22,6 +22,16 @@ OPMF is an independent, modular framework for controlled experimentation with sy
 
 The sandbox adapter is not yet connected to the evolution engine. See [Sandbox v1](sandbox.md) for limitations and operational requirements.
 
+## Implemented in Agno runtime adapter v1
+
+1. **Optional dependency:** Agno 3.3.2 is installed through the `runtime` extra; the base OPMF package remains importable without it.
+2. **Lazy adapter:** OPMF creates an Agno AgentOS instance and FastAPI app only when the integration is called.
+3. **Explicit capabilities:** scheduler, MCP, tracing, and authorization are configured by the caller.
+4. **Bounded background execution:** durable queue support is opt-in and requires deployment-level database configuration.
+5. **Verification:** CI installs Agno and constructs a real AgentOS app using SQLite on Python 3.11 and 3.12, without making model calls.
+
+This is a runtime adapter, not yet the full OPMF autonomous control plane. ARSI is not connected, no model provider is selected, PostgreSQL deployment is not configured, and no autonomous evolution schedule is enabled.
+
 ## Safety boundaries
 
 - Candidate values in the optimizer are data, not executable programs.
@@ -31,6 +41,7 @@ The sandbox adapter is not yet connected to the evolution engine. See [Sandbox v
 - The sandbox must not receive the Docker socket or secrets.
 - The engine never modifies source files, commits changes, or deploys candidates.
 - Production changes require regression evaluation, human approval, and a rollback path.
+- AgentOS durable jobs and scheduler capabilities must be enabled deliberately, with persistent storage and explicit retry/idempotency policies.
 
 ## Current limitations
 
@@ -38,14 +49,17 @@ The sandbox adapter is not yet connected to the evolution engine. See [Sandbox v
 - The first selector uses tournament parent choice and elitist survival; crossover and adaptive strategies are not included.
 - JSONL history is append-only and intended for a single writer. Multi-process coordination and tamper-evident storage are future work.
 - The Docker sandbox adapter is not yet integrated with the evaluator protocol.
-- The current tests establish core behavior; they do not prove improvement for every possible objective function or complete resistance to container escapes.
+- The Agno adapter currently provides runtime construction only; it does not yet register OPMF's own agents or tools.
+- ARSI integration, provider abstraction, PostgreSQL persistence, approval flows, and end-to-end autonomous evolution remain future stages.
+- The current tests establish core behavior and app construction; they do not prove improvement for every objective function or complete resistance to container escapes.
 
 ## Next engineering stages
 
-1. Integrate sandbox execution through a strict evaluator adapter and structured input/output contract.
-2. Add benchmark suites and compare candidate quality across repeated seeds.
-3. Add pluggable candidate representations for prompts and agent configurations.
-4. Add higher-level agent and model integrations only after the core and sandbox interfaces are validated.
+1. Connect the ARSI CLI as a separately supervised evolution service with explicit recipes, budgets, and edit boundaries.
+2. Register OPMF's orchestrator, evaluator, and tool adapters with AgentOS.
+3. Add PostgreSQL-backed durable state, run scheduling, and audit records.
+4. Integrate OpenEvolve, EvoAgentX, DSPy, and EvoSkill behind isolated adapters.
+5. Add end-to-end benchmarks, candidate comparison, approval, rollback, and recovery tests.
 
 ## License and reference-code policy
 
