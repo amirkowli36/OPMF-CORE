@@ -70,7 +70,7 @@ The OpenEvolve YAML config must define at least one model. Model-provider creden
 
 ## Isolation model
 
-The candidate/evaluation container uses OPMF's Docker sandbox runner:
+The candidate/evaluation container uses OPMF's Docker sandbox runner. The trusted evaluator and untrusted candidate share the container, but the evaluator must execute the candidate in a separate child process and calculate the score independently. The candidate must not be imported into the evaluator process.
 
 - network disabled
 - read-only root filesystem and read-only workspace mount
