@@ -78,6 +78,18 @@ This establishes PostgreSQL-backed persistence and a scheduler/queue-capable Age
 
 The toolkit does not create schedules or workers. It provides bounded, manually or externally triggered execution through AgentOS, with persistent result and audit records.
 
+## Implemented in durable worker v1
+
+1. **Typed job contract:** jobs have validated identifiers, JSON-only payload/result documents, status, attempt limits, timestamps, and lease ownership.
+2. **Idempotent intake:** PostgresJobStore enforces a unique idempotency key and rejects reuse for a different job type, payload, or retry limit.
+3. **Atomic claiming:** PostgreSQL transactions use row locks with SKIP LOCKED so concurrent workers do not claim the same available row.
+4. **Lease and recovery:** workers renew leases during long tasks; expired jobs can be reclaimed, while exhausted expired jobs become terminal failures.
+5. **Bounded retries:** a host-configured attempt limit and retry delay prevent infinite loops. Only exception type names are stored, not raw error messages.
+6. **Allowlisted execution:** a worker dispatches only to host-registered Python handlers. The AgentOS Toolkit exposes only allowlisted submit_job and show_job operations.
+7. **Verification:** unit tests cover success, retries, invalid results, handler allowlists, and graceful stop; PostgreSQL integration tests cover idempotency, exclusive claims, ownership, retry exhaustion, and lease recovery.
+
+Delivery is at-least-once rather than exactly-once. A handler can perform an external side effect and then lose its process before the completion transaction. External operations must use stable idempotency keys. Job payloads must not contain secrets, and arbitrary code or shell commands are never dispatched from payload data.
+
 ## Safety boundaries
 
 - Candidate values in the OPMF numeric optimizer are data, not executable programs.
@@ -103,9 +115,9 @@ The toolkit does not create schedules or workers. It provides bounded, manually 
 - The first selector uses tournament parent choice and elitist survival; crossover and adaptive strategies are not included.
 - JSONL history is append-only and intended for a single writer. Multi-process coordination and tamper-evident storage are future work.
 - The Docker sandbox adapter is not yet integrated with the evaluator protocol.
-- The Agno runtime adapter provides runtime construction plus ARSI and OpenEvolve toolkits; it does not yet register a full autonomous orchestrator, long-running worker, or recurring evolution schedule.
+- The Agno runtime adapter provides runtime construction plus ARSI, OpenEvolve, and durable-job toolkits; a generic supervised worker now exists, but no production task handlers are registered by default.
 - ARSI is invoked as a subprocess; there is no long-running worker or automatic Recipe generation yet.
-- Scheduler and durable queue support can be enabled, but no recurring ARSI job is registered automatically.
+- Scheduler and Agno durable queue support can be enabled, but no recurring ARSI job is registered automatically. The OPMF job worker is a separate, explicitly launched process.
 - ARSI's candidate-editing environment and evaluator must be configured by the Recipe. The OPMF Docker sandbox is not automatically imposed on ARSI's subprocesses.
 - OpenEvolve v1 supports Python source and numeric evaluation metrics. Project-specific dependencies must be included in a derived evaluator image.
 - OpenEvolve is exposed through a separate host-configured AgentOS Toolkit and its summaries are written to PostgresOpenEvolveRunStore; it does not reuse the numeric RunResult schema.
@@ -114,9 +126,11 @@ The toolkit does not create schedules or workers. It provides bounded, manually 
 
 ## Next engineering stages
 
-1. Integrate EvoAgentX, DSPy, and EvoSkill behind separate adapters.
-2. Add a supervised evolution worker and explicit recurring schedule with recovery/idempotency.
-3. Add end-to-end benchmarks, candidate comparison, approval, rollback, and recovery tests.
+1. Register bounded ARSI and OpenEvolve handlers with stable experiment IDs, resume rules, and post-run inspection.
+2. Build the customer product factory: requirement intake, code generation, isolated tests, packaging, and release evidence.
+3. Add explicit scheduling and lifecycle controls for approved task types.
+4. Add independent candidate evaluation, approval, rollback, and end-to-end recovery benchmarks.
+5. Integrate EvoAgentX, DSPy, and EvoSkill behind separate adapters where tests show a clear benefit.
 
 ## License and reference-code policy
 
