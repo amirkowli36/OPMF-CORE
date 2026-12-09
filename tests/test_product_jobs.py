@@ -85,3 +85,37 @@ def test_customer_product_handler_rejects_secret_payloads(
 
     with pytest.raises(ValueError, match="exactly"):
         handler(job)
+
+
+
+def test_customer_product_handler_builds_instagram_template(tmp_path: Path) -> None:
+    request_id = "a8b9b4f4-1b62-4f2f-9d50-51e7d2d57a0d"
+    now = datetime.now(UTC)
+    job = Job(
+        job_id=str(uuid4()),
+        job_type="customer.generate",
+        idempotency_key=f"customer:{request_id}",
+        payload={
+            "request_id": request_id,
+            "product_type": "instagram.dm_support",
+            "project_name": "instagram_support_bot",
+            "display_name": "Instagram Support",
+            "description": "Official Instagram DM support.",
+        },
+        status="running",
+        attempts=1,
+        max_attempts=3,
+        created_at=now,
+        updated_at=now,
+        available_at=now,
+        claimed_by="worker-01",
+        lease_expires_at=now + timedelta(minutes=5),
+    )
+    handler = create_customer_product_handler(
+        ProductBuildFactory(tmp_path, validator=PassingValidator())
+    )
+
+    result = handler(job)
+
+    assert result["product_type"] == "instagram.dm_support"
+    assert result["archive_sha256"]

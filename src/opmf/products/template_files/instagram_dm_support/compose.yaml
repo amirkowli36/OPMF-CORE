@@ -1,0 +1,15 @@
+services:
+  instagram-support:
+    build:
+      context: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "8080:8080"
+    volumes:
+      - instagram_data:/app/data
+    init: true
+
+volumes:
+  instagram_data:

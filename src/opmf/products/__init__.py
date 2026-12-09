@@ -18,7 +18,7 @@ __all__ = [
     "ProductRecoveryRequiredError",
     "ProductRequestConflictError",
     "ProductSpec",
-    "ProductValidationError",
     "ProductTemplate",
+    "ProductValidationError",
     "get_product_template",
 ]

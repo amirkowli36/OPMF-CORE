@@ -111,7 +111,7 @@ def _read_template(package_name: str) -> dict[str, bytes]:
 
     walk(root, PurePosixPath())
     if not collected:
-        raise ProductValidationError("Telegram support template is empty")
+        raise ProductValidationError("registered product template is empty")
     return collected
 
 

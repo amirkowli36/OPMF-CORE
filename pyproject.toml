@@ -24,3 +24,12 @@ testpaths = ["tests"]
 
 [tool.setuptools.package-data]
 "opmf.products.template_files.telegram_ai_support" = [".env.example", ".gitignore", "Dockerfile", "README.md", "compose.yaml", "requirements.txt"]
+
+"opmf.products.template_files.instagram_dm_support" = [
+    ".env.example",
+    ".gitignore",
+    "Dockerfile",
+    "README.md",
+    "compose.yaml",
+    "requirements.txt",
+]
