@@ -212,7 +212,7 @@ def test_openevolve_client_passes_bounded_config_and_persists_best_code(
     assert len(result.best_code_sha256 or "") == 64
     assert fake_config.evaluator.timeout >= 35
     assert captured["iterations"] == 5
-    assert captured["cleanup"] is False
+    assert captured["cleanup"] is True
     assert captured["output_dir"].endswith("openevolve-runs/unit-run-1")
 
 
