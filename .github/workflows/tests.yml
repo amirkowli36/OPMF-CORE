@@ -46,13 +46,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "24"
-          cache: pnpm
-          cache-dependency-path: .ci/arsi/pnpm-lock.yaml
-      - name: Activate pinned pnpm
-        working-directory: .ci/arsi
-        run: |
-          corepack enable
-          corepack prepare pnpm@11.22.0 --activate
+      - name: Install pinned pnpm
+        run: npm install --global pnpm@11.22.0
       - name: Install and build ARSI
         working-directory: .ci/arsi
         run: |
