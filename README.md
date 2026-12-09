@@ -6,9 +6,9 @@ OPMF is an independent, modular framework for controlled experimentation with sy
 
 ## Current status
 
-**Milestone 2: initial numeric evolution core and Docker sandbox adapter.** The evolution engine performs bounded numeric search with seeded Gaussian mutation, elitist selection, evaluator contracts, evaluation limits, and append-only JSONL run history. The sandbox package adds an explicit Docker-backed command runner with no network, read-only mounts, and resource limits.
+**Milestone 3: Agno AgentOS adapter v1.** The repository contains a bounded numeric evolution engine, a Docker-backed command sandbox, and an optional Agno runtime adapter. The Agno adapter has passed real AgentOS app-construction smoke tests on Python 3.11 and 3.12.
 
-The sandbox is not yet connected to the evolution engine. This is a foundation, not yet an autonomous coding agent.
+This is not yet a complete autonomous coding agent. ARSI is not connected yet, no model provider is configured by default, and autonomous code changes are not enabled.
 
 ## Safety-first design
 
@@ -20,6 +20,7 @@ The sandbox is not yet connected to the evolution engine. This is a foundation, 
 - Every evolution run has configurable bounds and an evaluation budget.
 - Failed evaluations are recorded and excluded from selection.
 - Production changes require tests, review, explicit human approval, and rollback.
+- Agno durable execution is opt-in and must be configured with a suitable persistent database.
 
 ## Quick start
 
@@ -56,6 +57,31 @@ print(result.best_evaluation.score)
 JsonlHistoryStore("data/experiments.jsonl").save(result)
 ~~~
 
+## Agno runtime adapter
+
+Install the optional runtime dependency:
+
+~~~bash
+python -m pip install -e ".[runtime]"
+~~~
+
+Build an AgentOS application with an explicitly configured database:
+
+~~~python
+from agno.db.sqlite import SqliteDb
+from opmf.integrations.agno_runtime import create_agent_os_app
+
+app = create_agent_os_app(
+    agents=[],
+    db=SqliteDb(db_file="data/agentos.db"),
+    scheduler=False,
+    mcp=False,
+    tracing=False,
+)
+~~~
+
+The adapter does not configure a model, start autonomous jobs, or enable durable queue execution implicitly. Those are deployment decisions and will be introduced in later, separately tested stages. See [Agno runtime notes](docs/architecture/agno-runtime.md).
+
 ## Sandbox example
 
 The Docker image must already be present locally. The runner does not pull images during execution.
@@ -80,8 +106,8 @@ See [sandbox security notes](docs/architecture/sandbox.md).
 - src/opmf/memory: append-only JSONL experiment history
 - src/opmf/sandbox: Docker-backed isolated command runner
 - src/opmf/agents: reserved for agent integrations
-- src/opmf/integrations: external adapters
-- tests: automated regression tests
+- src/opmf/integrations: optional external runtime adapters
+- tests: automated regression and integration smoke tests
 - docs: architecture and development notes
 - research: reference-project and license audits
 
@@ -90,7 +116,7 @@ See [sandbox security notes](docs/architecture/sandbox.md).
 Python 3.11 or newer.
 
 ~~~bash
-python -m pip install -e ".[dev]"
+python -m pip install -e ".[dev,runtime]"
 python -m pytest -q
 python -m ruff check .
 ~~~
