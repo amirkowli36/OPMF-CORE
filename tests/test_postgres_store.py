@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -104,7 +104,7 @@ def test_postgres_audit_store_appends_and_verifies_events(
         status="started",
         experiment_id=experiment_id,
         actor="ci-agent",
-        occurred_at=datetime.now(timezone.utc),
+        occurred_at=datetime.now(UTC),
         metadata={"recipe": "minimal"},
     )
     finished = AuditEvent(
