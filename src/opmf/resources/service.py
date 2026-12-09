@@ -61,7 +61,7 @@ class ResourceDiscoveryService:
                     candidates.append(candidate)
                     if len(candidates) >= self.max_candidates:
                         break
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - isolate provider failures
                 failures.append(
                     ProviderFailure(
                         provider_id=provider.provider_id,
