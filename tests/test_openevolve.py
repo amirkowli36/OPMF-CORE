@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import stat
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -31,6 +32,7 @@ class FakeRunner:
 
     def run(self, command: tuple[str, ...], workspace: Path) -> SandboxResult:
         self.calls.append((command, workspace))
+        assert stat.S_IMODE(workspace.stat().st_mode) == 0o755
         assert (workspace / "candidate.py").is_file()
         assert (workspace / "opmf_eval_worker.py").is_file()
         assert (workspace / "evaluation" / "evaluator.py").is_file()
