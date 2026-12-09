@@ -116,3 +116,25 @@ jobs:
           OPMF_ARSI_RECIPE: "recipe.yaml"
           OPMF_ARSI_PLUGIN_DIR: "extension"
         run: python -m pytest -q tests/test_arsi_bridge_integration.py
+
+
+  customer-product-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install OPMF development dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+      - name: Build wheel and verify template resources
+        run: |
+          python -m pip wheel --no-deps . --wheel-dir dist
+          python -c 'from pathlib import Path; from zipfile import ZipFile; wheel = next(Path("dist").glob("*.whl")); names = set(ZipFile(wheel).namelist()); required = {"opmf/products/template_files/telegram_ai_support/.env.example", "opmf/products/template_files/telegram_ai_support/.gitignore", "opmf/products/template_files/telegram_ai_support/Dockerfile", "opmf/products/template_files/telegram_ai_support/compose.yaml", "opmf/products/template_files/telegram_ai_support/README.md"}; missing = required - names; assert not missing, f"Missing template resources: {sorted(missing)}"'
+      - name: Pull customer product validation image
+        run: docker pull python:3.12-slim
+      - name: Validate generated package and build customer image
+        run: python -m pytest -q tests/test_products_docker_integration.py
