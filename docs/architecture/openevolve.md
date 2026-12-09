@@ -31,7 +31,7 @@ workspace/
   openevolve-runs/
 ~~~
 
-The evaluator bundle is a trusted folder. Its evaluate(program_path) function must independently execute and measure the candidate and return a non-empty metrics mapping with at least one finite numeric metric. Do not trust a candidate's own claimed score.
+The evaluator bundle is trusted code. Its evaluate(program_path) function must launch the candidate as a separate subprocess (for example with subprocess.run, a finite timeout, captured output, and a minimal environment), parse its output, and calculate the metrics itself. **Never import or execute candidate code in the evaluator's own Python process.** An imported candidate can inspect or alter the evaluator's in-process state and forge the evaluation result. The function must return a non-empty metrics mapping with at least one finite numeric metric.
 
 The bundle is copied for each evaluation. Symlinks and environment files are excluded; Git metadata, virtual environments, node_modules, and Python cache directories are excluded too. Bundle size, file count, and candidate size have bounded defaults that can be adjusted by the host application.
 
