@@ -18,6 +18,10 @@ from opmf.products.models import ProductSpec
 class ProductIntentError(ValueError):
     """A natural-language request cannot be mapped safely to one product profile."""
 
+    def __init__(self, message: str, *, code: str = "invalid_request") -> None:
+        super().__init__(message)
+        self.code = code
+
 
 @dataclass(frozen=True, slots=True)
 class ProductPlan:
@@ -98,12 +102,14 @@ class ProductIntentPlanner:
         if not matches:
             raise ProductIntentError(
                 "no registered product profile matches this request; "
-                "the request must not be converted into an unrelated template"
+                "the request must not be converted into an unrelated template",
+                code="unknown_product",
             )
         if len(matches) > 1:
             raise ProductIntentError(
                 "request matches multiple product profiles; choose one product "
-                "channel per build"
+                "channel per build",
+                code="ambiguous_product",
             )
         return matches[0]
 
@@ -125,7 +131,8 @@ class ProductIntentPlanner:
         ):
             raise ProductIntentError(
                 "Instagram comment-triggered private replies are not implemented "
-                "in the current registered template"
+                "in the current registered template",
+                code="unsupported_capability",
             )
         capability_plan = self.composer.compose(
             product_type,

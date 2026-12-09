@@ -6,7 +6,9 @@ A product request should select a complete, host-defined product profile. The
 requester should not have to enumerate every standard capability or know which
 template files implement it.
 
-Milestone 12 adds a deterministic first version of this path:
+Milestone 12 introduced a deterministic first version of this path. Milestone 14
+adds a request coordinator that selects a registered product build or automatically
+falls back to resource discovery for an unknown product type:
 
 1. `ProductIntentPlanner` identifies one registered product type from a
    natural-language Persian or English request.
@@ -17,6 +19,11 @@ Milestone 12 adds a deterministic first version of this path:
    configured sandbox-backed validator, and creates a checksummed archive.
 4. The durable `customer.request` handler exposes the same process to the
    existing worker queue using a stable request ID.
+5. `ProductRequestCoordinator` routes registered products to the factory and
+   unknown product types to resource discovery across repositories, documentation,
+   packages, models, design assets, and API/tool references.
+6. The durable `customer.autonomous_request` handler exposes this unified route
+   through a strict, secret-free queue payload.
 
 ## Current profiles
 
@@ -87,3 +94,52 @@ release decision.
 This separation lets OPMF discover useful material autonomously without turning
 the central core into an uncontrolled collector of arbitrary repositories,
 code, binary assets, or model output.
+
+
+## Unified autonomous request routing
+
+Use `ProductRequestCoordinator` when one entry point should handle both known and
+not-yet-registered product types:
+
+~~~python
+from opmf.products import ProductBuildFactory, ProductRequestCoordinator
+from opmf.products.validation import DockerProductValidator
+from opmf.resources import (
+    ResourceDiscoveryService,
+    create_default_resource_providers,
+)
+
+factory = ProductBuildFactory(
+    "./releases",
+    validator=DockerProductValidator(),
+)
+discovery = ResourceDiscoveryService(create_default_resource_providers())
+coordinator = ProductRequestCoordinator(factory, discovery)
+
+outcome = coordinator.handle(
+    "یک وب‌سایت برای رستوران با منو و سفارش آنلاین بساز"
+)
+print(outcome.route)  # resource_discovery
+print(outcome.to_dict())
+~~~
+
+A known Telegram or Instagram profile is composed and built automatically. An
+unknown product type, such as a restaurant website, automatically launches a
+read-only search across all configured resource categories. The result is a
+candidate report, not a finished website and not a set of installed dependencies.
+A known but unsupported capability (such as Instagram comment-triggered private
+replies in the current Instagram template) and an ambiguous multi-product request
+remain explicit errors; they do not silently fall back to unrelated resource search.
+
+For background processing, configure the host-owned discovery providers and register
+`create_autonomous_customer_request_handler(factory, discovery)` for the
+`customer.autonomous_request` worker job. The AgentOS job toolkit must explicitly
+allowlist that job type. The payload carries only a canonical request UUID and
+natural-language request text; API keys, provider endpoints, and source policies
+remain host configuration.
+
+This coordinator completes automatic intent-to-discovery routing. Full source-to-core
+integration is still a separate gated stage: candidate staging, immutable source
+pinning, license and dependency review, SBOM/security checks, no-network sandbox
+evaluation, ARSI/OpenEvolve-assisted adaptation, and creation of a reviewable PR.
+Search results must never be copied directly into the production core.

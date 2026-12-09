@@ -20,6 +20,11 @@ from opmf.products.planner import (
     ProductPlan,
 )
 from opmf.products.registry import ProductTemplate, get_product_template
+from opmf.products.request_router import (
+    ProductRequestCoordinator,
+    ProductRequestOutcome,
+    ProductRequestRoutingError,
+)
 from opmf.products.validation import DockerProductValidator
 
 __all__ = [
@@ -33,6 +38,9 @@ __all__ = [
     "ProductIntentPlanner",
     "ProductPlan",
     "ProductProfile",
+    "ProductRequestCoordinator",
+    "ProductRequestOutcome",
+    "ProductRequestRoutingError",
     "ProductRecoveryRequiredError",
     "ProductRequestConflictError",
     "ProductSpec",
