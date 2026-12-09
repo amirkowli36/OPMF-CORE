@@ -324,13 +324,17 @@ class OpenEvolveClient:
             config=config,
             iterations=iterations,
             output_dir=str(output_path),
-            cleanup=False,
+            cleanup=True,
             target_score=target_score,
         )
 
         best_code = getattr(result, "best_code", "") or ""
         metrics = getattr(result, "metrics", {}) or {}
         best_score = getattr(result, "best_score", 0.0)
+        if getattr(result, "best_program", None) is None or not best_code:
+            raise OpenEvolveIntegrationError(
+                f"OpenEvolve produced no valid candidate; inspect run output at {output_path}"
+            )
         if isinstance(best_score, bool) or not isinstance(best_score, (int, float)):
             raise OpenEvolveIntegrationError("OpenEvolve returned an invalid best score")
         if not math.isfinite(float(best_score)):
