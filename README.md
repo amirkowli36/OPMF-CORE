@@ -6,7 +6,9 @@ OPMF is an independent, modular framework for controlled experimentation with sy
 
 ## Current status
 
-**Milestone 8: OpenEvolve AgentOS tools and PostgreSQL run records.** OPMF now exposes the pinned OpenEvolve engine through a fixed-configuration Agno Toolkit, persists completed code-evolution summaries in a dedicated PostgreSQL table, and records start/result audit events. The agent can start a configured run and inspect its stored result, but cannot change paths, model configuration, Docker settings, or iteration budget.
+**Milestone 9: durable job intake and supervised worker foundation.** OPMF now exposes the pinned OpenEvolve engine through a fixed-configuration Agno Toolkit, persists completed code-evolution summaries in a dedicated PostgreSQL table, and records start/result audit events. The agent can start a configured run and inspect its stored result, but cannot change paths, model configuration, Docker settings, or iteration budget.
+
+The worker stage adds PostgreSQL-backed idempotent jobs, atomic lease claims, heartbeat renewal, bounded retries, expiry recovery, and allowlisted AgentOS job submission/status tools. It is a generic execution foundation: ARSI/OpenEvolve and customer-product handlers are not wired into the queue yet. The delivery model is at-least-once, so handlers must be idempotent.
 
 The ARSI integration is verified against the public `amirkowli36/arsi` source checkout by running its credential-free minimal experiment through the OPMF bridge in CI. PostgreSQL persistence is tested against a real PostgreSQL 16 service. These tests prove persistence and integration behavior, not real-model quality improvement or autonomous production self-modification.
 
@@ -24,6 +26,7 @@ The ARSI integration is verified against the public `amirkowli36/arsi` source ch
 - When audit storage is enabled, a start event must persist before an ARSI or OpenEvolve operation begins.
 - OpenEvolve's AgentOS Toolkit exposes only run-by-ID and show-by-ID; it does not expose file editing, Git, merge, or deployment actions.
 - No autonomous scheduler, model provider, or self-modifying deployment is enabled implicitly.
+- Job payloads must not contain credentials; workers run only host-registered handlers and never execute model-supplied shell commands.
 - Production changes require tests, review, explicit human approval, and rollback.
 
 ## Quick start
@@ -292,6 +295,50 @@ The stored summary contains score, metrics, best-candidate path and hash, and ou
 
 See [OpenEvolve AgentOS integration](docs/architecture/openevolve-agentos.md).
 
+## Durable job intake and worker
+
+Install the runtime and PostgreSQL extras:
+
+~~~bash
+python -m pip install -e ".[runtime,postgres]"
+~~~
+
+Create a PostgreSQL-backed job store and expose only explicitly allowlisted job types to AgentOS:
+
+~~~python
+from opmf.integrations.agno_jobs import create_job_toolkit
+from opmf.integrations.worker import Worker
+from opmf.memory.postgres import PostgresJobStore
+
+jobs = PostgresJobStore(
+    engine=database.db_engine,
+    schema=database.db_schema,
+)
+job_tools = create_job_toolkit(
+    jobs,
+    allowed_job_types={"self.evolve", "customer.generate"},
+    max_attempts=3,
+    audit_store=audit_store,
+)
+
+# Add job_tools to the host-configured Agent's tools.
+# Register actual implementations in the separate worker process:
+worker = Worker(
+    jobs,
+    handlers={
+        "self.evolve": run_approved_evolution_task,
+        "customer.generate": build_customer_product,
+    },
+    worker_id="opmf-worker-01",
+    lease_seconds=300,
+    retry_delay_seconds=30,
+)
+~~~
+
+Run the worker under a process supervisor and pass it a threading.Event that is set during graceful shutdown. The handler functions above are host-owned application code, not generated dynamically by the model. The current milestone supplies the queue, leases, retries, recovery, and AgentOS submit/show interface; ARSI/OpenEvolve task adapters and the customer product factory are subsequent integrations.
+
+Jobs are idempotent by key and claimed using PostgreSQL row locks. A worker renews its lease during long-running tasks. Expired jobs can be reclaimed, and jobs stop retrying at their configured attempt limit. Delivery is **at-least-once**, not exactly-once: a process can finish an external side effect and crash before committing success. Handlers must therefore use stable operation IDs/idempotency keys for external APIs. Job payloads are limited to JSON objects and must contain references to secrets, never API keys or passwords. The worker only dispatches host-registered handlers; it does not execute arbitrary shell commands or code supplied in a job payload.
+
 ## ARSI bridge and Agno tools
 
 ARSI is a separate Node.js application, not a Python library dependency. Install and build the ARSI checkout with Node.js 24.x and pnpm 11.22.0 as described in the [ARSI setup guide](https://github.com/amirkowli36/arsi/blob/master/docs/users/getting-started.md). The bridge exposes `doctor`, `run`, and `show`; the toolkit exposes the corresponding bounded operations to AgentOS.
@@ -319,10 +366,10 @@ See [sandbox security notes](docs/architecture/sandbox.md).
 - src/opmf/core: immutable candidate, evaluation, and run models
 - src/opmf/evolution: configuration, mutation, selection, and engine
 - src/opmf/evaluation: evaluator protocol
-- src/opmf/memory: JSONL and PostgreSQL history, OpenEvolve run summaries, audit event contracts
+- src/opmf/memory: JSONL and PostgreSQL history, durable job storage, OpenEvolve run summaries, audit event contracts
 - src/opmf/sandbox: Docker-backed isolated command runner
 - src/opmf/agents: reserved for agent integrations
-- src/opmf/integrations: optional Agno, ARSI, and OpenEvolve adapters
+- src/opmf/integrations: optional Agno, ARSI, OpenEvolve, and durable worker adapters
 - tests: automated regression and integration smoke tests
 - docs: architecture and development notes
 - research: reference-project and license audits

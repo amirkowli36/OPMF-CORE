@@ -7,11 +7,21 @@ import json
 import math
 import re
 from collections.abc import Mapping
-from datetime import UTC
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
 from opmf.core.models import RunResult
 from opmf.memory.audit import AuditEvent
+from opmf.memory.jobs import (
+    IdempotencyConflictError,
+    Job,
+    LeaseLostError,
+    normalize_json_mapping,
+    validate_idempotency_key,
+    validate_job_id,
+    validate_job_type,
+)
 from opmf.memory.jsonl import run_result_to_dict
 
 if TYPE_CHECKING:
@@ -28,12 +38,15 @@ try:
         String,
         Table,
         Text,
+        and_,
         create_engine,
         func,
         insert,
+        or_,
         select,
+        update,
     )
-    from sqlalchemy.dialects.postgresql import JSONB
+    from sqlalchemy.dialects.postgresql import JSONB, insert as pg_insert
     from sqlalchemy.engine import Engine
 except ImportError as exc:
     raise RuntimeError(
@@ -44,6 +57,8 @@ except ImportError as exc:
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")
 _RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_WORKER_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+_ERROR_TYPE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,127}$")
 
 
 def _identifier(value: str | None, label: str) -> str | None:
@@ -423,3 +438,295 @@ class PostgresAuditStore(_PostgresStore):
                 raise ValueError(f"Stored audit event digest mismatch for {row['event_id']}")
             events.append(document)
         return events
+
+
+class PostgresJobStore(_PostgresStore):
+    """Persist idempotent jobs and atomically claim them with PostgreSQL row locks."""
+
+    def __init__(
+        self,
+        *,
+        db_url: str | None = None,
+        engine: Engine | None = None,
+        schema: str | None = None,
+        table_name: str = "opmf_jobs",
+    ) -> None:
+        super().__init__(db_url=db_url, engine=engine, schema=schema)
+        table_name = _identifier(table_name, "table_name")
+        assert table_name is not None
+        self.metadata = MetaData(schema=self.schema)
+        self.table = Table(
+            table_name,
+            self.metadata,
+            Column("job_id", String(36), primary_key=True),
+            Column("job_type", String(80), nullable=False),
+            Column("idempotency_key", String(160), nullable=False, unique=True),
+            Column("payload", JSONB, nullable=False),
+            Column("status", String(16), nullable=False),
+            Column("attempts", Integer, nullable=False),
+            Column("max_attempts", Integer, nullable=False),
+            Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+            Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+            Column("available_at", DateTime(timezone=True), nullable=False),
+            Column("claimed_by", String(128), nullable=True),
+            Column("lease_expires_at", DateTime(timezone=True), nullable=True),
+            Column("result", JSONB, nullable=True),
+            Column("last_error_type", String(128), nullable=True),
+        )
+        self.metadata.create_all(self.engine)
+
+    def enqueue(
+        self,
+        job_type: str,
+        payload: Mapping[str, Any],
+        *,
+        idempotency_key: str,
+        max_attempts: int = 3,
+        available_at: datetime | None = None,
+    ) -> Job:
+        """Insert a job or return the original job for the same idempotency key."""
+        checked_type = validate_job_type(job_type)
+        checked_key = validate_idempotency_key(idempotency_key)
+        document = normalize_json_mapping(payload, label="job payload")
+        if isinstance(max_attempts, bool) or not isinstance(max_attempts, int):
+            raise TypeError("max_attempts must be an integer")
+        if not 1 <= max_attempts <= 10:
+            raise ValueError("max_attempts must be between 1 and 10")
+        now = datetime.now(UTC)
+        ready_at = available_at or now
+        if not isinstance(ready_at, datetime) or ready_at.tzinfo is None:
+            raise ValueError("available_at must be timezone-aware")
+        values = {
+            "job_id": str(uuid4()),
+            "job_type": checked_type,
+            "idempotency_key": checked_key,
+            "payload": document,
+            "status": "queued",
+            "attempts": 0,
+            "max_attempts": max_attempts,
+            "available_at": ready_at.astimezone(UTC),
+            "updated_at": now,
+        }
+        with self.engine.begin() as connection:
+            inserted = connection.execute(
+                pg_insert(self.table)
+                .values(**values)
+                .on_conflict_do_nothing(index_elements=[self.table.c.idempotency_key])
+                .returning(self.table.c.job_id)
+            ).scalar_one_or_none()
+            if inserted is not None:
+                row = connection.execute(
+                    select(self.table).where(self.table.c.job_id == inserted)
+                ).mappings().one()
+            else:
+                row = connection.execute(
+                    select(self.table)
+                    .where(self.table.c.idempotency_key == checked_key)
+                    .with_for_update()
+                ).mappings().one()
+                if (
+                    row["job_type"] != checked_type
+                    or row["payload"] != document
+                    or row["max_attempts"] != max_attempts
+                ):
+                    raise IdempotencyConflictError(
+                        "idempotency_key already belongs to a different job request"
+                    )
+            return self._from_row(row)
+
+    def claim_next(self, worker_id: str, *, lease_seconds: int) -> Job | None:
+        """Claim the oldest ready job, reclaiming expired leases when safe."""
+        if not isinstance(worker_id, str) or not _WORKER_ID.fullmatch(worker_id):
+            raise ValueError("worker_id must be 1-128 safe characters")
+        if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int):
+            raise TypeError("lease_seconds must be an integer")
+        if not 3 <= lease_seconds <= 86_400:
+            raise ValueError("lease_seconds must be between 3 and 86400")
+        now = datetime.now(UTC)
+        expires_at = now + timedelta(seconds=lease_seconds)
+        with self.engine.begin() as connection:
+            connection.execute(
+                update(self.table)
+                .where(
+                    self.table.c.status == "running",
+                    self.table.c.lease_expires_at <= now,
+                    self.table.c.attempts >= self.table.c.max_attempts,
+                )
+                .values(
+                    status="failed",
+                    claimed_by=None,
+                    lease_expires_at=None,
+                    last_error_type="LeaseExpired",
+                    updated_at=now,
+                )
+            )
+            statement = (
+                select(self.table)
+                .where(
+                    self.table.c.attempts < self.table.c.max_attempts,
+                    or_(
+                        and_(
+                            self.table.c.status == "queued",
+                            self.table.c.available_at <= now,
+                        ),
+                        and_(
+                            self.table.c.status == "running",
+                            self.table.c.lease_expires_at <= now,
+                        ),
+                    ),
+                )
+                .order_by(
+                    self.table.c.available_at.asc(),
+                    self.table.c.created_at.asc(),
+                    self.table.c.job_id.asc(),
+                )
+                .limit(1)
+                .with_for_update(skip_locked=True)
+            )
+            row = connection.execute(statement).mappings().one_or_none()
+            if row is None:
+                return None
+            claimed = connection.execute(
+                update(self.table)
+                .where(self.table.c.job_id == row["job_id"])
+                .values(
+                    status="running",
+                    attempts=self.table.c.attempts + 1,
+                    claimed_by=worker_id,
+                    lease_expires_at=expires_at,
+                    updated_at=now,
+                )
+                .returning(self.table)
+            ).mappings().one()
+            return self._from_row(claimed)
+
+    def renew_lease(
+        self, job_id: str, worker_id: str, *, lease_seconds: int
+    ) -> bool:
+        validate_job_id(job_id)
+        if not isinstance(worker_id, str) or not _WORKER_ID.fullmatch(worker_id):
+            raise ValueError("worker_id must be 1-128 safe characters")
+        if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int):
+            raise TypeError("lease_seconds must be an integer")
+        if not 3 <= lease_seconds <= 86_400:
+            raise ValueError("lease_seconds must be between 3 and 86400")
+        now = datetime.now(UTC)
+        with self.engine.begin() as connection:
+            result = connection.execute(
+                update(self.table)
+                .where(
+                    self.table.c.job_id == job_id,
+                    self.table.c.status == "running",
+                    self.table.c.claimed_by == worker_id,
+                )
+                .values(
+                    lease_expires_at=now + timedelta(seconds=lease_seconds),
+                    updated_at=now,
+                )
+            )
+        return result.rowcount == 1
+
+    def complete(
+        self, job_id: str, worker_id: str, result: Mapping[str, Any]
+    ) -> None:
+        """Complete a job only when the caller still owns its running lease."""
+        validate_job_id(job_id)
+        if not isinstance(worker_id, str) or not _WORKER_ID.fullmatch(worker_id):
+            raise ValueError("worker_id must be 1-128 safe characters")
+        document = normalize_json_mapping(result, label="job result")
+        now = datetime.now(UTC)
+        with self.engine.begin() as connection:
+            updated = connection.execute(
+                update(self.table)
+                .where(
+                    self.table.c.job_id == job_id,
+                    self.table.c.status == "running",
+                    self.table.c.claimed_by == worker_id,
+                )
+                .values(
+                    status="succeeded",
+                    result=document,
+                    claimed_by=None,
+                    lease_expires_at=None,
+                    last_error_type=None,
+                    updated_at=now,
+                )
+            )
+        if updated.rowcount != 1:
+            raise LeaseLostError(f"worker {worker_id} no longer owns job {job_id}")
+
+    def fail(
+        self,
+        job_id: str,
+        worker_id: str,
+        *,
+        error_type: str,
+        retry_delay_seconds: int,
+    ) -> str:
+        """Release a failed job for retry or mark it terminal after its final try."""
+        validate_job_id(job_id)
+        if not isinstance(worker_id, str) or not _WORKER_ID.fullmatch(worker_id):
+            raise ValueError("worker_id must be 1-128 safe characters")
+        if not isinstance(error_type, str) or not _ERROR_TYPE.fullmatch(error_type):
+            raise ValueError("error_type must be a safe exception type name")
+        if (
+            isinstance(retry_delay_seconds, bool)
+            or not isinstance(retry_delay_seconds, int)
+            or not 0 <= retry_delay_seconds <= 86_400
+        ):
+            raise ValueError("retry_delay_seconds must be between 0 and 86400")
+        now = datetime.now(UTC)
+        with self.engine.begin() as connection:
+            row = connection.execute(
+                select(self.table.c.attempts, self.table.c.max_attempts)
+                .where(
+                    self.table.c.job_id == job_id,
+                    self.table.c.status == "running",
+                    self.table.c.claimed_by == worker_id,
+                )
+                .with_for_update()
+            ).mappings().one_or_none()
+            if row is None:
+                raise LeaseLostError(f"worker {worker_id} no longer owns job {job_id}")
+            status = "failed" if row["attempts"] >= row["max_attempts"] else "queued"
+            connection.execute(
+                update(self.table)
+                .where(self.table.c.job_id == job_id)
+                .values(
+                    status=status,
+                    available_at=now + timedelta(seconds=retry_delay_seconds),
+                    claimed_by=None,
+                    lease_expires_at=None,
+                    last_error_type=error_type,
+                    updated_at=now,
+                )
+            )
+        return status
+
+    def get(self, job_id: str) -> Job | None:
+        """Load one job without exposing secrets or internal database objects."""
+        validate_job_id(job_id)
+        with self.engine.connect() as connection:
+            row = connection.execute(
+                select(self.table).where(self.table.c.job_id == job_id)
+            ).mappings().one_or_none()
+        return None if row is None else self._from_row(row)
+
+    @staticmethod
+    def _from_row(row: Mapping[str, Any]) -> Job:
+        return Job(
+            job_id=row["job_id"],
+            job_type=row["job_type"],
+            idempotency_key=row["idempotency_key"],
+            payload=row["payload"],
+            status=row["status"],
+            attempts=row["attempts"],
+            max_attempts=row["max_attempts"],
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+            available_at=row["available_at"],
+            claimed_by=row["claimed_by"],
+            lease_expires_at=row["lease_expires_at"],
+            result=row["result"],
+            last_error_type=row["last_error_type"],
+        )

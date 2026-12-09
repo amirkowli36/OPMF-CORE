@@ -79,7 +79,7 @@ jobs:
       - name: Install PostgreSQL, Agno, and test dependencies
         run: python -m pip install -e ".[dev,runtime,postgres]"
       - name: Run real PostgreSQL persistence and AgentOS tests
-        run: python -m pytest -q tests/test_audit.py tests/test_postgres_store.py
+        run: python -m pytest -q tests/test_audit.py tests/test_postgres_store.py tests/test_postgres_jobs.py
 
   arsi-integration:
     runs-on: ubuntu-latest
