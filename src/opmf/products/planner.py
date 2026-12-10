@@ -114,6 +114,21 @@ class ProductIntentPlanner:
             raise ProductIntentError("request_text exceeds 2000 characters")
 
         normalized = self._normalize(request_text)
+        has_instagram_context = any(
+            self._normalize(alias) in normalized
+            for alias in ("instagram", "اینستاگرام")
+        )
+        has_unsupported_instagram_feature = any(
+            self._normalize(alias) in normalized
+            for alias in self._UNSUPPORTED_INSTAGRAM_FEATURES
+        )
+        if has_instagram_context and has_unsupported_instagram_feature:
+            raise ProductIntentError(
+                "Instagram comment-triggered private replies are not implemented "
+                "in the current registered template",
+                code="unsupported_capability",
+            )
+
         # A channel mention inside a website, store, or app request does not make
         # the whole request a Telegram/Instagram bot. Route such composite product
         # requests to discovery instead of silently selecting the wrong template.

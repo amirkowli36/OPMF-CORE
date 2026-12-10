@@ -134,6 +134,17 @@ def test_router_automatically_searches_all_resource_categories_for_unknown_produ
     )
 
 
+def test_router_rejects_instagram_comment_to_dm_without_bot_keyword(
+    tmp_path: Path,
+) -> None:
+    coordinator, provider, _ = make_coordinator(tmp_path)
+
+    with pytest.raises(ProductIntentError, match="comment-triggered private replies"):
+        coordinator.handle("Instagram comment-to-DM automation")
+
+    assert provider.queries == []
+
+
 def test_router_does_not_hide_known_but_unsupported_instagram_capabilities(
     tmp_path: Path,
 ) -> None:
