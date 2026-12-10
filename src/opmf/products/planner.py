@@ -18,6 +18,10 @@ from opmf.products.models import ProductSpec
 class ProductIntentError(ValueError):
     """A natural-language request cannot be mapped safely to one product profile."""
 
+    def __init__(self, message: str, *, code: str = "invalid_request") -> None:
+        super().__init__(message)
+        self.code = code
+
 
 @dataclass(frozen=True, slots=True)
 class ProductPlan:
@@ -45,19 +49,39 @@ class ProductIntentPlanner:
 
     _INTENTS: ClassVar[dict[str, tuple[str, ...]]] = {
         "instagram.dm_support": (
-            "instagram",
-            "اینستاگرام",
-            "اینستاگرامی",
-            "instagram dm",
             "instagram bot",
+            "instagram dm bot",
+            "instagram dm support",
+            "ربات اینستاگرام",
+            "ربات اینستاگرامی",
+            "ربات دایرکت اینستاگرام",
+            "ربات پشتیبانی اینستاگرام",
         ),
         "telegram.ai_support": (
-            "telegram",
-            "تلگرام",
-            "تلگرامی",
             "telegram bot",
+            "telegram support bot",
+            "telegram ai support",
+            "ربات تلگرام",
+            "ربات تلگرامی",
+            "ربات پشتیبانی تلگرام",
         ),
     }
+    _NON_BOT_PRODUCT_CONTEXTS: ClassVar[tuple[str, ...]] = (
+        "website",
+        "web site",
+        "web application",
+        "web app",
+        "online store",
+        "e-commerce",
+        "ecommerce",
+        "mobile app",
+        "وب سایت",
+        "سایت",
+        "فروشگاه اینترنتی",
+        "اپلیکیشن",
+        "برنامه موبایل",
+        "سامانه",
+    )
     _UNSUPPORTED_INSTAGRAM_FEATURES: ClassVar[tuple[str, ...]] = (
         "کامنت به دایرکت",
         "ارسال دایرکت با کامنت",
@@ -90,6 +114,29 @@ class ProductIntentPlanner:
             raise ProductIntentError("request_text exceeds 2000 characters")
 
         normalized = self._normalize(request_text)
+        has_instagram_context = any(
+            self._normalize(alias) in normalized
+            for alias in ("instagram", "اینستاگرام")
+        )
+        has_unsupported_instagram_feature = any(
+            self._normalize(alias) in normalized
+            for alias in self._UNSUPPORTED_INSTAGRAM_FEATURES
+        )
+        if has_instagram_context and has_unsupported_instagram_feature:
+            raise ProductIntentError(
+                "Instagram comment-triggered private replies are not implemented "
+                "in the current registered template",
+                code="unsupported_capability",
+            )
+
+        # A channel mention inside a website, store, or app request does not make
+        # the whole request a Telegram/Instagram bot. Route such composite product
+        # requests to discovery instead of silently selecting the wrong template.
+        if any(
+            self._normalize(alias) in normalized
+            for alias in self._NON_BOT_PRODUCT_CONTEXTS
+        ):
+            normalized = ""
         matches = [
             product_type
             for product_type, aliases in self._INTENTS.items()
@@ -98,12 +145,14 @@ class ProductIntentPlanner:
         if not matches:
             raise ProductIntentError(
                 "no registered product profile matches this request; "
-                "the request must not be converted into an unrelated template"
+                "the request must not be converted into an unrelated template",
+                code="unknown_product",
             )
         if len(matches) > 1:
             raise ProductIntentError(
                 "request matches multiple product profiles; choose one product "
-                "channel per build"
+                "channel per build",
+                code="ambiguous_product",
             )
         return matches[0]
 
@@ -125,7 +174,8 @@ class ProductIntentPlanner:
         ):
             raise ProductIntentError(
                 "Instagram comment-triggered private replies are not implemented "
-                "in the current registered template"
+                "in the current registered template",
+                code="unsupported_capability",
             )
         capability_plan = self.composer.compose(
             product_type,

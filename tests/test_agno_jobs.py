@@ -7,7 +7,10 @@ from uuid import uuid4
 
 import pytest
 
-from opmf.integrations.agno_jobs import create_job_toolkit
+from opmf.integrations.agno_jobs import (
+    create_job_toolkit,
+    create_product_request_toolkit,
+)
 from opmf.memory.jobs import Job
 
 pytestmark = pytest.mark.skipif(
@@ -163,3 +166,50 @@ def test_agno_job_toolkit_validates_per_type_attempt_limits(
             allowed_job_types=allowlist,
             max_attempts_by_type=attempts,  # type: ignore[arg-type]
         )
+
+
+
+def test_agno_product_request_toolkit_exposes_one_request_entry_point() -> None:
+    store = FakeJobStore()
+    toolkit = create_product_request_toolkit(store, max_attempts=2)
+    request_id = str(uuid4())
+
+    assert toolkit.name == "opmf_product_requests"
+    assert set(toolkit.get_functions()) == {"request_product", "show_job"}
+
+    submitted = toolkit.request_product(
+        "یک وب‌سایت برای رستوران با منوی آنلاین بساز",
+        request_id=request_id,
+    )
+    job_id = submitted["job"]["job_id"]
+    job = store.get(job_id)
+
+    assert submitted["request_id"] == request_id
+    assert submitted["route"] == "automatic"
+    assert submitted["job"]["job_type"] == "customer.autonomous_request"
+    assert submitted["job"]["max_attempts"] == 2
+    assert job is not None
+    assert set(job.payload) == {"request_id", "request_text"}
+    assert job.payload["request_id"] == request_id
+
+    repeated = toolkit.request_product(
+        "یک وب‌سایت برای رستوران با منوی آنلاین بساز",
+        request_id=request_id,
+    )
+    assert repeated["job"]["job_id"] == job_id
+
+    shown = toolkit.show_job(job_id)
+    assert shown["found"] is True
+    assert shown["job_type"] == "customer.autonomous_request"
+
+
+def test_agno_product_request_toolkit_rejects_invalid_request_and_id() -> None:
+    toolkit = create_product_request_toolkit(
+        FakeJobStore(),  # type: ignore[arg-type]
+    )
+
+    with pytest.raises(ValueError, match="request_text"):
+        toolkit.request_product("")
+
+    with pytest.raises(ValueError, match="canonical UUID"):
+        toolkit.request_product("Build a restaurant website.", request_id="bad-id")

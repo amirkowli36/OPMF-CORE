@@ -6,7 +6,7 @@ OPMF is an independent, modular framework for controlled experimentation with sy
 
 ## Current status
 
-**Milestone 13: natural-language product planning, capability composition, and resource discovery.** OPMF now exposes the pinned OpenEvolve engine through a fixed-configuration Agno Toolkit, persists completed code-evolution summaries in a dedicated PostgreSQL table, and records start/result audit events. The agent can start a configured run and inspect its stored result, but cannot change paths, model configuration, Docker settings, or iteration budget.
+**Milestone 14: unified natural-language product routing, capability composition, and resource discovery.** OPMF now exposes the pinned OpenEvolve engine through a fixed-configuration Agno Toolkit, persists completed code-evolution summaries in a dedicated PostgreSQL table, and records start/result audit events. The agent can start a configured run and inspect its stored result, but cannot change paths, model configuration, Docker settings, or iteration budget.
 
 The worker stage adds PostgreSQL-backed idempotent jobs, atomic lease claims, heartbeat renewal, bounded retries, expiry recovery, and allowlisted AgentOS job submission/status tools. Host-configured ARSI/OpenEvolve handlers and the customer.generate product handler are registered. The delivery model is at-least-once, so handlers must be idempotent.
 
@@ -553,3 +553,72 @@ no-network sandbox tests before it can produce a reviewable integration proposal
 The proposal does not edit `main` or deploy anything. Source staging, dependency
 scanning, sandbox evaluation, and automatic PR creation are the next integration
 stage. See [Resource discovery and controlled integration](docs/architecture/resource-discovery.md).
+
+
+## Unified autonomous product requests
+
+A single request entry point now routes known product profiles to the product factory
+and unknown product types to resource discovery automatically:
+
+~~~python
+from opmf.products import ProductBuildFactory, ProductRequestCoordinator
+from opmf.products.validation import DockerProductValidator
+from opmf.resources import (
+    ResourceDiscoveryService,
+    create_default_resource_providers,
+)
+
+factory = ProductBuildFactory("./releases", validator=DockerProductValidator())
+discovery = ResourceDiscoveryService(create_default_resource_providers())
+coordinator = ProductRequestCoordinator(factory, discovery)
+
+outcome = coordinator.handle(
+    "یک وب‌سایت برای رستوران با منو و سفارش آنلاین بساز"
+)
+print(outcome.route)
+print(outcome.to_dict())
+~~~
+
+- Registered Telegram and Instagram profiles are composed and built as complete
+  baseline bundles without the requester enumerating their standard capabilities.
+- Unknown requests automatically search all configured resource categories:
+  GitHub repositories, official documentation, npm packages, Hugging Face models,
+  design assets, and API/tool references.
+- Ambiguous requests and recognized-but-unimplemented capabilities are rejected;
+  they are not disguised as successful builds or silently routed elsewhere.
+- The durable worker route is `customer.autonomous_request`, registered through
+  `create_autonomous_customer_request_handler(factory, discovery)`. Its payload
+  contains only a request UUID and request text. The host must allowlist the job type
+  in its AgentOS job toolkit and keep provider credentials in host configuration.
+
+Unknown-product routing currently returns a provenance-aware discovery report. It
+does not yet download, install, or integrate the discovered resources into the core.
+Automatic integration remains gated on source staging, immutable revision pinning,
+license/dependency/security review, SBOM generation, no-network sandbox testing,
+ARSI/OpenEvolve evaluation, and a reviewable Git pull request. See
+[Product intelligence](docs/architecture/product-intelligence.md).
+
+
+### Expose the single request tool to an Agno agent
+
+~~~python
+from agno.agent import Agent
+from opmf.integrations.agno_jobs import create_product_request_toolkit
+
+product_requests = create_product_request_toolkit(jobs)
+agent = Agent(
+    name="OPMF product builder",
+    tools=[product_requests],
+    instructions=(
+        "For every user request to create a product, call request_product. "
+        "Inspect the returned job using show_job and do not claim completion "
+        "until its result is successful."
+    ),
+)
+~~~
+
+The toolkit creates the request UUID and idempotency key automatically. The host
+worker registers `create_autonomous_customer_request_handler(factory, discovery)`
+for `customer.autonomous_request`; the worker then builds a known product or
+searches resources for an unknown product. The one-tool intake accepts 1-400
+printable characters and never accepts secrets, custom endpoints, or dependencies.
