@@ -91,6 +91,28 @@ def test_router_builds_a_registered_instagram_product_automatically(
     assert provider.queries == []
 
 
+@pytest.mark.parametrize(
+    "request_text",
+    [
+        "Build a restaurant website with Telegram notifications.",
+        "Create an Instagram-integrated website for a restaurant.",
+        "Build an e-commerce web app with a Telegram bot.",
+        "یک وب‌سایت برای رستوران با منوی دیجیتال و اتصال به تلگرام بساز",
+    ],
+)
+def test_router_discovers_web_or_app_requests_with_channel_integrations(
+    tmp_path: Path,
+    request_text: str,
+) -> None:
+    coordinator, provider, _ = make_coordinator(tmp_path)
+
+    outcome = coordinator.handle(request_text)
+
+    assert outcome.route == "resource_discovery"
+    assert outcome.discovery_report is not None
+    assert provider.queries[0].query == request_text
+
+
 def test_router_automatically_searches_all_resource_categories_for_unknown_product(
     tmp_path: Path,
 ) -> None:

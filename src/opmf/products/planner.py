@@ -49,19 +49,39 @@ class ProductIntentPlanner:
 
     _INTENTS: ClassVar[dict[str, tuple[str, ...]]] = {
         "instagram.dm_support": (
-            "instagram",
-            "اینستاگرام",
-            "اینستاگرامی",
-            "instagram dm",
             "instagram bot",
+            "instagram dm bot",
+            "instagram dm support",
+            "ربات اینستاگرام",
+            "ربات اینستاگرامی",
+            "ربات دایرکت اینستاگرام",
+            "ربات پشتیبانی اینستاگرام",
         ),
         "telegram.ai_support": (
-            "telegram",
-            "تلگرام",
-            "تلگرامی",
             "telegram bot",
+            "telegram support bot",
+            "telegram ai support",
+            "ربات تلگرام",
+            "ربات تلگرامی",
+            "ربات پشتیبانی تلگرام",
         ),
     }
+    _NON_BOT_PRODUCT_CONTEXTS: ClassVar[tuple[str, ...]] = (
+        "website",
+        "web site",
+        "web application",
+        "web app",
+        "online store",
+        "e-commerce",
+        "ecommerce",
+        "mobile app",
+        "وب سایت",
+        "سایت",
+        "فروشگاه اینترنتی",
+        "اپلیکیشن",
+        "برنامه موبایل",
+        "سامانه",
+    )
     _UNSUPPORTED_INSTAGRAM_FEATURES: ClassVar[tuple[str, ...]] = (
         "کامنت به دایرکت",
         "ارسال دایرکت با کامنت",
@@ -94,6 +114,14 @@ class ProductIntentPlanner:
             raise ProductIntentError("request_text exceeds 2000 characters")
 
         normalized = self._normalize(request_text)
+        # A channel mention inside a website, store, or app request does not make
+        # the whole request a Telegram/Instagram bot. Route such composite product
+        # requests to discovery instead of silently selecting the wrong template.
+        if any(
+            self._normalize(alias) in normalized
+            for alias in self._NON_BOT_PRODUCT_CONTEXTS
+        ):
+            normalized = ""
         matches = [
             product_type
             for product_type, aliases in self._INTENTS.items()
