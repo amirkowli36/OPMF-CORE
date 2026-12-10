@@ -2,8 +2,16 @@ name: OPMF checks
 
 on:
   push:
-    branches: ["**"]
+    branches: ["main"]
   pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+# Avoid running the same full CI matrix for both a feature-branch push and
+# its pull_request synchronize event. Superseded runs on the same PR are cancelled.
+concurrency:
+  group: opmf-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
